@@ -496,23 +496,19 @@ fn update_hud(
         "BELOW TARGET (<30 FPS)"
     };
 
-    let proc_mem = format_diag(
-        &diagnostics,
-        &SystemInformationDiagnosticsPlugin::PROCESS_MEM_USAGE,
-    );
-    let proc_cpu = format_diag(
-        &diagnostics,
-        &SystemInformationDiagnosticsPlugin::PROCESS_CPU_USAGE,
-    );
     let sys_mem = format_diag(
         &diagnostics,
-        &SystemInformationDiagnosticsPlugin::SYSTEM_MEM_USAGE,
+        &SystemInformationDiagnosticsPlugin::MEM_USAGE,
+    );
+    let sys_cpu = format_diag(
+        &diagnostics,
+        &SystemInformationDiagnosticsPlugin::CPU_USAGE,
     );
 
     let text_content = format!(
         "EYDORA — Prototype A ({})\n\
          FPS: {:.1}  |  Frame: {:.2} ms  |  {}\n\
-         Process RAM: {}  |  Process CPU: {}  |  System RAM: {}\n\
+         System RAM: {}  |  System CPU: {}\n\
          Units: {} (LOD0: {}, LOD1: {})\n\
          Shadows [F1]: {}  |  LOD [F2]: {} ({:.0}m)  |  VSync [F3]: {}\n\
          Controls: [0..4] 0/10/20/40/80 units | WASD+QE move | Arrows/RMB look | Shift fast",
@@ -520,9 +516,8 @@ fn update_hud(
         fps,
         frame_ms,
         status,
-        proc_mem,
-        proc_cpu,
         sys_mem,
+        sys_cpu,
         state.preset.count(),
         state.lod0_visible,
         state.lod1_visible,
