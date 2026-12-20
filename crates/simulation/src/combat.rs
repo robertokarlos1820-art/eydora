@@ -560,7 +560,7 @@ impl CombatArenaSim {
                 1.0
             };
 
-            let raw_damage = 18.0;
+            let raw_damage: f32 = 18.0;
             if self.hero.blocking && to_enemy_dot >= 0.15 {
                 if self.hero.is_parrying() {
                     // Perfect parry: zero damage, stagger enemy, refund energy!
@@ -572,7 +572,7 @@ impl CombatArenaSim {
                         .push(CombatEvent::HeroParried { enemy_id: enemy.id });
                 } else {
                     // Normal block: 80% damage reduction, stamina drain
-                    let chip = (raw_damage * 0.20).round();
+                    let chip: f32 = (raw_damage * 0.20_f32).round();
                     self.hero.hp = (self.hero.hp - chip).max(0.0);
                     self.hero.stamina = (self.hero.stamina - 18.0).max(0.0);
                     self.hero.hit_flash_timer = 0.08;
