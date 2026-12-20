@@ -21,8 +21,10 @@ Low-End First и обязательное согласование
 - Зафиксировано распределение моделей (Gemini Helium / Gemini Neon).
 - Завершена задача PRE-002: снята конфигурация ноутбука (Intel Pentium 5405U, 3.88 ГБ RAM, Intel UHD Graphics 610, DX12 FL 12_1 / Vulkan 1.1.93, 1366x768, SSD 25.2 ГБ свободно).
 - Владелец одобрил публичный GitHub-репозиторий для облачной сборки (GitHub Actions).
-- Создан Cargo Workspace (`eydora_core`, `eydora_simulation`, `eydora_content`, `eydora_presentation`, `eydora_game`) с Прототипом A на Bevy 0.15.3 и `.github/workflows/build-windows.yml`.
+- Создан Cargo Workspace (`eydora_core`, `eydora_simulation`, `eydora_content`, `eydora_presentation`, `eydora_game`) на Bevy 0.15.3 и облачная сборка `.github/workflows/build-windows.yml`.
+- Репозиторий `https://github.com/robertokarlos1820-art/eydora` работает, кэш Rust прогрет (~2.5 мин на сборку).
+- **Прототип A (Производительность) ЗАВЕРШЁН:** на Intel UHD 610 (DX12, 4 ГБ RAM) получено **100 FPS** в режиме `UNLIT` + vertex-color shading @ 1280×720 и **37 FPS** в `PBR` @ 960×540. Зафиксировано: `Msaa::Off` обязательно для Survival/Potato (переключение MSAA 4x на лету ломает рендер на драйвере Intel 2018 года).
 
 Остаётся открытым:
 - Независимый аудит Astra 6.3 (PRE-001).
-- Инициализация Git, пуш в публичный GitHub-репозиторий, первая облачная сборка и реальный замер FPS/RAM на ноутбуке.
+- Следующий этап разработки: **Прототип B — Личный бой** (герой, противник, меч, щит, блок, уклонение, урон, смерть, одна способность).

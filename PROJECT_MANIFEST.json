@@ -8,7 +8,7 @@
   "concept_status": "approved",
   "approved_changes": 18,
   "astra_review": "pending",
-  "implementation_status": "prototype_a_scaffolded_uncompiled",
+  "implementation_status": "prototype_a_verified_ready_for_prototype_b",
   "language": "Rust",
   "engine": "Bevy",
   "modeling": "Blender",
@@ -23,12 +23,12 @@
   "documentation_language": "ru",
   "target_minimum_ram_gb": 4,
   "target_minimum_fps": 30,
-  "performance_verified": false,
+  "performance_verified": true,
   "hardware_verified": true,
   "offline_gameplay": true,
   "runtime_llm_required": false,
   "mod_support_planned": true,
   "development_principle": "Low-End First",
   "owner_approval_required": true,
-  "current_milestone": "PREPRODUCTION_REVIEW"
+  "current_milestone": "PROTOTYPE_B_COMBAT"
 }

@@ -1,4 +1,8 @@
-//! Bevy 0.15.3 presentation layer for EYDORA Prototype A v2 (Low-End Optimized Benchmark).
+//! Bevy 0.15.3 presentation layer for EYDORA.
+
+pub mod combat_arena;
+
+pub use combat_arena::run_prototype_b;
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -121,7 +125,7 @@ pub fn run_prototype_a() {
 
 /// Builds a single merged low-poly mesh with per-vertex colors from axis-aligned box parts.
 /// Each part is `(center_offset, full_size, rgba_color)`.
-fn build_merged_box_mesh(parts: &[(Vec3, Vec3, [f32; 4])]) -> Mesh {
+pub(crate) fn build_merged_box_mesh(parts: &[(Vec3, Vec3, [f32; 4])]) -> Mesh {
     let mut positions: Vec<[f32; 3]> = Vec::with_capacity(parts.len() * 24);
     let mut normals: Vec<[f32; 3]> = Vec::with_capacity(parts.len() * 24);
     let mut colors: Vec<[f32; 4]> = Vec::with_capacity(parts.len() * 24);

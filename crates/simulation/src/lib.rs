@@ -1,6 +1,8 @@
 //! Headless, deterministic simulation layer for EYDORA.
 //! Must never depend on Bevy or any rendering crate.
 
+pub mod combat;
+
 use eydora_core::{EntityId, SimSeed};
 
 /// Simple deterministic PRNG (SplitMix64) for reproducible procedural setups.

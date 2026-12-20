@@ -2,13 +2,15 @@
 
 Выполнено:
 - PRE-002 — определение конфигурации целевого ноутбука.
-- PROTO-A-CODE — создан Cargo Workspace (5 крейтов), код Прототипа A на Bevy 0.15.3 и GitHub Actions workflow `.github/workflows/build-windows.yml`.
+- Прототип A (Производительность) — **ЗАВЕРШЁН**: подтверждено **100 FPS** в режиме `UNLIT` + vertex-color shading @ 1280×720 и **37 FPS** в `PBR` @ 960×540 на Intel UHD 610 (DX12, Bevy 0.15.3).
 
-Текущий шаг (PROTO-A-BUILD):
-1. Создать публичный репозиторий на GitHub и запушить проект (`git init`, `git add`, `git commit`, `git push`).
-2. Дождаться завершения workflow `EYDORA Cloud Build (Windows + Headless Tests)` в GitHub Actions.
-3. Скачать артефакт `eydora-prototype-a-windows`, запустить `run_dx12.bat` (и при необходимости `run_vulkan.bat` / `run_opengl.bat`).
-4. Замерить реальные FPS, время кадра и RAM на группах 0 / 10 / 20 / 40 / 80 юнитов (с LOD и без, с тенями и без) и записать результаты.
+Текущий шаг — **Прототип B: Личный бой** (по `10_PRODUCTION/ROADMAP.md`):
+- Герой с управлением от третьего лица (движение + камера).
+- Противник с базовым ИИ (преследование, замах, удар, откат).
+- Меч и щит: атака, блокирование, уклонение (dodge/roll с выносливостью и i-frames).
+- Урон, шкалы HP/Stamina, смерть и рестарт арены.
+- Одна божественная/боевая способность с кулдауном и визуальным откликом.
+- По умолчанию рендер в быстром Low-End режиме (`unlit` + vertex-color shading, `Msaa::Off`, `Tonemapping::None`).
 
 Остаётся открытой:
 - PRE-001 — независимый аудит утверждённой концепции по `14_AGENT_PROMPTS/ASTRA_6_3_REVIEW.md`.
