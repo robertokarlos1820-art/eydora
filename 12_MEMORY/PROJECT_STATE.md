@@ -15,14 +15,21 @@
 - Определена реальная конфигурация целевого ноутбука (PRE-002): Windows 10 Pro, Intel Pentium 5405U (2c/4t), 3.88 ГБ RAM, Intel UHD Graphics 610 (DX12 FL 12_1 / WDDM 2.5, Vulkan 1.1.93, драйвер 25.20.100.6472), 1366x768@60Hz, SATA SSD 237 ГБ (25.2 ГБ свободно).
 - Стратегия сборки: облачная сборка через публичный GitHub-репозиторий (GitHub Actions) для экономии диска и RAM; игра полностью офлайн.
 - Создан Cargo Workspace (`eydora_core`, `eydora_simulation`, `eydora_content`, `eydora_presentation`, `eydora_game`) с кодом Прототипа A на Bevy `0.15.3` и workflow `.github/workflows/build-windows.yml`.
+- Публичный репозиторий: `https://github.com/robertokarlos1820-art/eydora`.
+- Первая облачная сборка (run `50652386792`) успешно завершена: headless-тесты на Linux пройдены, `eydora_game.exe` (50.18 МБ) скачан и распакован в `dist/`.
+- Первый живой запуск на целевом ноутбуке (DX12, Intel UHD 610, драйвер 2018, с открытым Antigravity, Bevy-дефолты: MSAA 4x + Tonemapping + 4 меша на солдата):
+  - 10 юнитов: 17 FPS
+  - 20 юнитов: 15–16 FPS
+  - 40 юнитов (клавиша 3): 12–13 FPS
+  - 80 юнитов (клавиша 4): 9–12 FPS
+  - Совместимость Bevy `0.15.3` + DX12 с Intel UHD 610 подтверждена!
 
 Не выполнены:
 
 - Независимый аудит Astra 6.3.
 - Проверка репозиториев MCP и Skills.
-- Первая облачная сборка в GitHub Actions и фиксация `Cargo.lock`.
-- Запуск `eydora_game.exe` и реальное измерение FPS/RAM/GPU на целевом ноутбуке (DX12 / Vulkan / OpenGL).
+- Оптимизация Прототипа A (v2: `Msaa::Off`, `Tonemapping::None`, `DebandDither::Disabled`, 1 объединённый vertex-color меш на солдата, тест без фонового Antigravity) для выхода на 30+ FPS.
 - Разработка игровых систем после Прототипа A.
 - Создание игровых 3D-ассетов.
 
-Код Прототипа A создан, но ещё не компилировался и не запускался на целевом оборудовании.
+Прототип A (v1) успешно запустился на целевом ноутбуке; требуется проход оптимизации v2 до цели 30+ FPS.

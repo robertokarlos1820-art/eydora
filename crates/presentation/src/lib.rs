@@ -1,12 +1,15 @@
-//! Bevy 0.15.3 presentation layer for EYDORA Prototype A (Low-End Performance Benchmark).
+//! Bevy 0.15.3 presentation layer for EYDORA Prototype A v2 (Low-End Optimized Benchmark).
 
 use bevy::{
+    asset::RenderAssetUsages,
+    core_pipeline::tonemapping::{DebandDither, Tonemapping},
     diagnostic::{
         DiagnosticPath, DiagnosticsStore, FrameTimeDiagnosticsPlugin,
         SystemInformationDiagnosticsPlugin,
     },
     input::mouse::MouseMotion,
     prelude::*,
+    render::mesh::{Indices, PrimitiveTopology},
     window::{PresentMode, WindowResolution},
 };
 use eydora_content::GraphicsProfileConfig;
@@ -19,6 +22,9 @@ struct PrototypeState {
     preset: UnitCountPreset,
     config: GraphicsProfileConfig,
     vsync_enabled: bool,
+    unlit_mode: bool,
+    msaa_enabled: bool,
+    low_res_mode: bool,
     lod0_visible: usize,
     lod1_visible: usize,
     needs_respawn: bool,
@@ -26,27 +32,22 @@ struct PrototypeState {
 
 #[derive(Resource)]
 struct SharedSoldierAssets {
-    body_mesh: Handle<Mesh>,
-    head_mesh: Handle<Mesh>,
-    shield_mesh: Handle<Mesh>,
-    spear_mesh: Handle<Mesh>,
+    lod0_mesh: Handle<Mesh>,
     lod1_mesh: Handle<Mesh>,
-    armor_mat: Handle<StandardMaterial>,
-    skin_mat: Handle<StandardMaterial>,
-    shield_mat: Handle<StandardMaterial>,
-    lod1_mat: Handle<StandardMaterial>,
+    lit_mat: Handle<StandardMaterial>,
+    unlit_mat: Handle<StandardMaterial>,
+    ground_lit_mat: Handle<StandardMaterial>,
+    ground_unlit_mat: Handle<StandardMaterial>,
 }
 
 #[derive(Component)]
 struct SoldierVisual {
     sim_index: usize,
+    is_lod1: bool,
 }
 
 #[derive(Component)]
-struct Lod0Part;
-
-#[derive(Component)]
-struct Lod1Part;
+struct GroundPlane;
 
 #[derive(Component)]
 struct HudText;
@@ -69,16 +70,19 @@ pub fn run_prototype_a() {
     let sim = BattlefieldSim::new(SimSeed::default(), initial_preset.count());
 
     App::new()
-        .insert_resource(ClearColor(Color::srgb(0.56, 0.66, 0.76)))
+        .insert_resource(ClearColor(Color::srgb(0.54, 0.65, 0.76)))
         .insert_resource(AmbientLight {
             color: Color::srgb(0.95, 0.96, 1.0),
-            brightness: 450.0,
+            brightness: 550.0,
         })
         .insert_resource(PrototypeState {
             sim,
             preset: initial_preset,
             config: config.clone(),
             vsync_enabled: false,
+            unlit_mode: false,
+            msaa_enabled: false,
+            low_res_mode: false,
             lod0_visible: 0,
             lod1_visible: 0,
             needs_respawn: true,
@@ -86,7 +90,7 @@ pub fn run_prototype_a() {
         .add_plugins((
             DefaultPlugins.set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "EYDORA — Prototype A (Low-End Performance Benchmark)".into(),
+                    title: "EYDORA — Prototype A v2 (Low-End Optimized)".into(),
                     resolution: WindowResolution::new(
                         config.default_window_width,
                         config.default_window_height,
@@ -115,24 +119,137 @@ pub fn run_prototype_a() {
         .run();
 }
 
+/// Builds a single merged low-poly mesh with per-vertex colors from axis-aligned box parts.
+/// Each part is `(center_offset, full_size, rgba_color)`.
+fn build_merged_box_mesh(parts: &[(Vec3, Vec3, [f32; 4])]) -> Mesh {
+    let mut positions: Vec<[f32; 3]> = Vec::with_capacity(parts.len() * 24);
+    let mut normals: Vec<[f32; 3]> = Vec::with_capacity(parts.len() * 24);
+    let mut colors: Vec<[f32; 4]> = Vec::with_capacity(parts.len() * 24);
+    let mut indices: Vec<u32> = Vec::with_capacity(parts.len() * 36);
+
+    for &(center, size, color) in parts {
+        let hx = size.x * 0.5;
+        let hy = size.y * 0.5;
+        let hz = size.z * 0.5;
+
+        let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
+            // +Z (front)
+            (
+                [0.0, 0.0, 1.0],
+                [
+                    [center.x - hx, center.y - hy, center.z + hz],
+                    [center.x + hx, center.y - hy, center.z + hz],
+                    [center.x + hx, center.y + hy, center.z + hz],
+                    [center.x - hx, center.y + hy, center.z + hz],
+                ],
+            ),
+            // -Z (back)
+            (
+                [0.0, 0.0, -1.0],
+                [
+                    [center.x + hx, center.y - hy, center.z - hz],
+                    [center.x - hx, center.y - hy, center.z - hz],
+                    [center.x - hx, center.y + hy, center.z - hz],
+                    [center.x + hx, center.y + hy, center.z - hz],
+                ],
+            ),
+            // +X (right)
+            (
+                [1.0, 0.0, 0.0],
+                [
+                    [center.x + hx, center.y - hy, center.z + hz],
+                    [center.x + hx, center.y - hy, center.z - hz],
+                    [center.x + hx, center.y + hy, center.z - hz],
+                    [center.x + hx, center.y + hy, center.z + hz],
+                ],
+            ),
+            // -X (left)
+            (
+                [-1.0, 0.0, 0.0],
+                [
+                    [center.x - hx, center.y - hy, center.z - hz],
+                    [center.x - hx, center.y - hy, center.z + hz],
+                    [center.x - hx, center.y + hy, center.z + hz],
+                    [center.x - hx, center.y + hy, center.z - hz],
+                ],
+            ),
+            // +Y (top)
+            (
+                [0.0, 1.0, 0.0],
+                [
+                    [center.x - hx, center.y + hy, center.z + hz],
+                    [center.x + hx, center.y + hy, center.z + hz],
+                    [center.x + hx, center.y + hy, center.z - hz],
+                    [center.x - hx, center.y + hy, center.z - hz],
+                ],
+            ),
+            // -Y (bottom)
+            (
+                [0.0, -1.0, 0.0],
+                [
+                    [center.x - hx, center.y - hy, center.z - hz],
+                    [center.x + hx, center.y - hy, center.z - hz],
+                    [center.x + hx, center.y - hy, center.z + hz],
+                    [center.x - hx, center.y - hy, center.z + hz],
+                ],
+            ),
+        ];
+
+        for (normal, verts) in faces {
+            let base = positions.len() as u32;
+            positions.extend_from_slice(&verts);
+            normals.extend_from_slice(&[normal; 4]);
+            // Slight baked vertical shading so even unlit mode reads clearly in 3D
+            let shade = match normal {
+                [0.0, 1.0, 0.0] => 1.08,
+                [0.0, -1.0, 0.0] => 0.65,
+                [0.0, 0.0, 1.0] => 0.96,
+                [0.0, 0.0, -1.0] => 0.80,
+                _ => 0.88,
+            };
+            let shaded = [
+                (color[0] * shade).min(1.0),
+                (color[1] * shade).min(1.0),
+                (color[2] * shade).min(1.0),
+                color[3],
+            ];
+            colors.extend_from_slice(&[shaded; 4]);
+            indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+    }
+
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+        .with_inserted_indices(Indices::U32(indices))
+}
+
 fn setup_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     state: Res<PrototypeState>,
 ) {
-    // Ground plane
-    let ground_mesh = meshes.add(Plane3d::default().mesh().size(120.0, 120.0));
-    let ground_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.29, 0.36, 0.24),
+    // Shared ground materials (lit / unlit)
+    let ground_lit_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.28, 0.36, 0.23),
         perceptual_roughness: 0.95,
         metallic: 0.0,
         ..default()
     });
+    let ground_unlit_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.28, 0.36, 0.23),
+        unlit: true,
+        ..default()
+    });
+
+    let ground_mesh = meshes.add(Plane3d::default().mesh().size(120.0, 120.0));
     commands.spawn((
         Mesh3d(ground_mesh),
-        MeshMaterial3d(ground_mat),
+        MeshMaterial3d(ground_lit_mat.clone()),
         Transform::from_xyz(0.0, 0.0, 12.0),
+        GroundPlane,
     ));
 
     // Simple directional sun light (shadows OFF by default in Survival profile)
@@ -146,37 +263,49 @@ fn setup_scene(
         SunLight,
     ));
 
-    // Shared low-poly meshes & materials reused by all soldiers
-    let assets = SharedSoldierAssets {
-        body_mesh: meshes.add(Capsule3d::new(0.28, 0.85)),
-        head_mesh: meshes.add(Sphere::new(0.21)),
-        shield_mesh: meshes.add(Cuboid::new(0.12, 0.72, 0.48)),
-        spear_mesh: meshes.add(Cuboid::new(0.06, 1.85, 0.06)),
-        lod1_mesh: meshes.add(Cuboid::new(0.58, 1.65, 0.44)),
-        armor_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.32, 0.36, 0.45),
-            perceptual_roughness: 0.75,
-            ..default()
-        }),
-        skin_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.82, 0.68, 0.56),
-            perceptual_roughness: 0.85,
-            ..default()
-        }),
-        shield_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.55, 0.18, 0.16),
-            perceptual_roughness: 0.7,
-            ..default()
-        }),
-        lod1_mat: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.42, 0.44, 0.50),
-            perceptual_roughness: 0.9,
-            ..default()
-        }),
-    };
-    commands.insert_resource(assets);
+    // Single merged vertex-colored soldier mesh (1 draw call per soldier instead of 4!)
+    let lod0_mesh = meshes.add(build_merged_box_mesh(&[
+        // Legs / tunic base
+        (Vec3::new(0.0, 0.36, 0.0), Vec3::new(0.42, 0.72, 0.30), [0.16, 0.14, 0.13, 1.0]),
+        // Armored torso
+        (Vec3::new(0.0, 1.02, 0.0), Vec3::new(0.52, 0.64, 0.34), [0.30, 0.36, 0.48, 1.0]),
+        // Head + helmet
+        (Vec3::new(0.0, 1.54, 0.0), Vec3::new(0.32, 0.34, 0.32), [0.78, 0.62, 0.48, 1.0]),
+        // Shield (left)
+        (Vec3::new(-0.36, 0.96, 0.14), Vec3::new(0.10, 0.72, 0.48), [0.58, 0.16, 0.14, 1.0]),
+        // Spear (right)
+        (Vec3::new(0.36, 1.12, 0.10), Vec3::new(0.06, 1.90, 0.06), [0.46, 0.44, 0.42, 1.0]),
+    ]));
 
-    // Controllable camera starting in front of the formation
+    // Simplified single-box LOD 1 mesh (12 triangles)
+    let lod1_mesh = meshes.add(build_merged_box_mesh(&[(
+        Vec3::new(0.0, 0.85, 0.0),
+        Vec3::new(0.56, 1.70, 0.40),
+        [0.36, 0.38, 0.46, 1.0],
+    )]));
+
+    let lit_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.85,
+        metallic: 0.0,
+        ..default()
+    });
+    let unlit_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        unlit: true,
+        ..default()
+    });
+
+    commands.insert_resource(SharedSoldierAssets {
+        lod0_mesh,
+        lod1_mesh,
+        lit_mat,
+        unlit_mat,
+        ground_lit_mat,
+        ground_unlit_mat,
+    });
+
+    // Low-End First camera: MSAA Off, Tonemapping None, DebandDither Disabled
     let initial_pos = Vec3::new(0.0, 7.5, -13.0);
     let look_target = Vec3::new(0.0, 1.0, 8.0);
     let cam_transform = Transform::from_translation(initial_pos).looking_at(look_target, Vec3::Y);
@@ -184,6 +313,9 @@ fn setup_scene(
 
     commands.spawn((
         Camera3d::default(),
+        Msaa::Off,
+        Tonemapping::None,
+        DebandDither::Disabled,
         cam_transform,
         CameraController {
             yaw,
@@ -208,7 +340,7 @@ fn setup_scene(
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("EYDORA Prototype A — loading telemetry..."),
+                Text::new("EYDORA Prototype A v2 — loading telemetry..."),
                 TextFont {
                     font_size: 15.0,
                     ..default()
@@ -222,8 +354,12 @@ fn setup_scene(
 fn handle_controls(
     keys: Res<ButtonInput<KeyCode>>,
     mut state: ResMut<PrototypeState>,
+    assets: Res<SharedSoldierAssets>,
     mut sun_query: Query<&mut DirectionalLight, With<SunLight>>,
     mut windows: Query<&mut Window>,
+    mut cam_msaa: Query<&mut Msaa, With<Camera3d>>,
+    mut soldier_mats: Query<&mut MeshMaterial3d<StandardMaterial>, (With<SoldierVisual>, Without<GroundPlane>)>,
+    mut ground_mats: Query<&mut MeshMaterial3d<StandardMaterial>, (With<GroundPlane>, Without<SoldierVisual>)>,
 ) {
     let mut new_preset = None;
     if keys.just_pressed(KeyCode::Digit0) {
@@ -265,6 +401,51 @@ fn handle_controls(
             };
         }
     }
+
+    if keys.just_pressed(KeyCode::F4) {
+        state.unlit_mode = !state.unlit_mode;
+        let soldier_handle = if state.unlit_mode {
+            assets.unlit_mat.clone()
+        } else {
+            assets.lit_mat.clone()
+        };
+        let ground_handle = if state.unlit_mode {
+            assets.ground_unlit_mat.clone()
+        } else {
+            assets.ground_lit_mat.clone()
+        };
+        for mut mat in &mut soldier_mats {
+            mat.0 = soldier_handle.clone();
+        }
+        for mut mat in &mut ground_mats {
+            mat.0 = ground_handle.clone();
+        }
+    }
+
+    if keys.just_pressed(KeyCode::F5) {
+        state.msaa_enabled = !state.msaa_enabled;
+        for mut msaa in &mut cam_msaa {
+            *msaa = if state.msaa_enabled {
+                Msaa::Sample4
+            } else {
+                Msaa::Off
+            };
+        }
+    }
+
+    if keys.just_pressed(KeyCode::F6) {
+        state.low_res_mode = !state.low_res_mode;
+        for mut window in &mut windows {
+            if state.low_res_mode {
+                window.resolution.set(960.0, 540.0);
+            } else {
+                window.resolution.set(
+                    state.config.default_window_width,
+                    state.config.default_window_height,
+                );
+            }
+        }
+    }
 }
 
 fn respawn_soldiers_if_needed(
@@ -282,54 +463,23 @@ fn respawn_soldiers_if_needed(
         commands.entity(entity).despawn_recursive();
     }
 
+    let mat_handle = if state.unlit_mode {
+        assets.unlit_mat.clone()
+    } else {
+        assets.lit_mat.clone()
+    };
+
     for (idx, soldier) in state.sim.soldiers.iter().enumerate() {
         let pos = Vec3::from_array(soldier.position);
-        commands
-            .spawn((
-                Transform::from_translation(pos),
-                Visibility::default(),
-                SoldierVisual { sim_index: idx },
-            ))
-            .with_children(|parent| {
-                // LOD 0: multi-part silhouette (body + head + shield + spear)
-                parent
-                    .spawn((
-                        Transform::default(),
-                        Visibility::Inherited,
-                        Lod0Part,
-                    ))
-                    .with_children(|lod0| {
-                        lod0.spawn((
-                            Mesh3d(assets.body_mesh.clone()),
-                            MeshMaterial3d(assets.armor_mat.clone()),
-                            Transform::from_xyz(0.0, 0.72, 0.0),
-                        ));
-                        lod0.spawn((
-                            Mesh3d(assets.head_mesh.clone()),
-                            MeshMaterial3d(assets.skin_mat.clone()),
-                            Transform::from_xyz(0.0, 1.56, 0.0),
-                        ));
-                        lod0.spawn((
-                            Mesh3d(assets.shield_mesh.clone()),
-                            MeshMaterial3d(assets.shield_mat.clone()),
-                            Transform::from_xyz(-0.38, 0.85, 0.14),
-                        ));
-                        lod0.spawn((
-                            Mesh3d(assets.spear_mesh.clone()),
-                            MeshMaterial3d(assets.armor_mat.clone()),
-                            Transform::from_xyz(0.38, 1.05, 0.12),
-                        ));
-                    });
-
-                // LOD 1: single simplified box mesh for distant units
-                parent.spawn((
-                    Mesh3d(assets.lod1_mesh.clone()),
-                    MeshMaterial3d(assets.lod1_mat.clone()),
-                    Transform::from_xyz(0.0, 0.825, 0.0),
-                    Visibility::Hidden,
-                    Lod1Part,
-                ));
-            });
+        commands.spawn((
+            Mesh3d(assets.lod0_mesh.clone()),
+            MeshMaterial3d(mat_handle.clone()),
+            Transform::from_translation(pos),
+            SoldierVisual {
+                sim_index: idx,
+                is_lod1: false,
+            },
+        ));
     }
 }
 
@@ -420,10 +570,9 @@ fn update_camera(
 
 fn update_lod(
     mut state: ResMut<PrototypeState>,
+    assets: Res<SharedSoldierAssets>,
     camera_query: Query<&GlobalTransform, With<Camera3d>>,
-    soldiers: Query<(&GlobalTransform, &Children), With<SoldierVisual>>,
-    mut lod0_query: Query<&mut Visibility, (With<Lod0Part>, Without<Lod1Part>)>,
-    mut lod1_query: Query<&mut Visibility, (With<Lod1Part>, Without<Lod0Part>)>,
+    mut soldiers: Query<(&GlobalTransform, &mut SoldierVisual, &mut Mesh3d)>,
 ) {
     let Ok(cam_tf) = camera_query.get_single() else {
         return;
@@ -435,7 +584,7 @@ fn update_lod(
     let mut lod0_count = 0usize;
     let mut lod1_count = 0usize;
 
-    for (soldier_tf, children) in &soldiers {
+    for (soldier_tf, mut visual, mut mesh) in &mut soldiers {
         let dist_sq = cam_pos.distance_squared(soldier_tf.translation());
         let use_lod1 = lod_enabled && dist_sq >= switch_dist_sq;
         if use_lod1 {
@@ -444,21 +593,13 @@ fn update_lod(
             lod0_count += 1;
         }
 
-        for &child in children.iter() {
-            if let Ok(mut vis) = lod0_query.get_mut(child) {
-                *vis = if use_lod1 {
-                    Visibility::Hidden
-                } else {
-                    Visibility::Inherited
-                };
-            }
-            if let Ok(mut vis) = lod1_query.get_mut(child) {
-                *vis = if use_lod1 {
-                    Visibility::Inherited
-                } else {
-                    Visibility::Hidden
-                };
-            }
+        if visual.is_lod1 != use_lod1 {
+            visual.is_lod1 = use_lod1;
+            mesh.0 = if use_lod1 {
+                assets.lod1_mesh.clone()
+            } else {
+                assets.lod0_mesh.clone()
+            };
         }
     }
 
@@ -506,12 +647,12 @@ fn update_hud(
     );
 
     let text_content = format!(
-        "EYDORA — Prototype A ({})\n\
+        "EYDORA — Prototype A v2 ({})\n\
          FPS: {:.1}  |  Frame: {:.2} ms  |  {}\n\
          System RAM: {}  |  System CPU: {}\n\
          Units: {} (LOD0: {}, LOD1: {})\n\
-         Shadows [F1]: {}  |  LOD [F2]: {} ({:.0}m)  |  VSync [F3]: {}\n\
-         Controls: [0..4] 0/10/20/40/80 units | WASD+QE move | Arrows/RMB look | Shift fast",
+         Shadows[F1]: {} | LOD[F2]: {} | VSync[F3]: {} | Light[F4]: {} | MSAA[F5]: {} | Res[F6]: {}\n\
+         Keys: [0..4] 0/10/20/40/80 units | WASD+QE move | Arrows/RMB look | Shift fast",
         state.config.profile.as_str(),
         fps,
         frame_ms,
@@ -523,8 +664,10 @@ fn update_hud(
         state.lod1_visible,
         if state.config.shadows_enabled { "ON" } else { "OFF" },
         if state.config.lod_enabled { "ON" } else { "OFF" },
-        state.config.lod_switch_distance,
         if state.vsync_enabled { "ON" } else { "OFF" },
+        if state.unlit_mode { "UNLIT" } else { "PBR" },
+        if state.msaa_enabled { "4x" } else { "OFF" },
+        if state.low_res_mode { "960x540" } else { "1280x720" },
     );
 
     for mut text in &mut hud_query {
