@@ -706,12 +706,14 @@ fn update_world_map_sim(
 
     // Seamless transition into 3D Tactical Battle!
     if let Some(enc) = campaign.world.pending_encounter {
-        let p = &campaign.world.player;
+        let hero_hp = campaign.world.player.hero_hp;
+        let vanguard = campaign.world.player.vanguard;
+        let skirmishers = campaign.world.player.skirmishers;
         campaign.active_encounter = Some(enc);
         campaign.battle = Some(CommandBattleSim::new_custom(
-            p.hero_hp,
-            p.vanguard,
-            p.skirmishers,
+            hero_hp,
+            vanguard,
+            skirmishers,
             enc.enemy_vanguard,
             enc.enemy_skirmishers,
         ));
