@@ -1,11 +1,13 @@
-//! EYDORA game entrypoint — boots Prototype B (Personal Combat) by default.
-//! Pass `--prototype-a` to launch the Prototype A performance benchmark.
+//! EYDORA game entrypoint — boots Prototype C (Squad Command + Personal Combat) by default.
+//! Pass `--prototype-b` for Personal Combat duel or `--prototype-a` for Performance Benchmark.
 
 fn main() {
-    let run_proto_a = std::env::args().any(|arg| arg == "--prototype-a");
-    if run_proto_a {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--prototype-a") {
         eydora_presentation::run_prototype_a();
-    } else {
+    } else if args.iter().any(|a| a == "--prototype-b") {
         eydora_presentation::run_prototype_b();
+    } else {
+        eydora_presentation::run_prototype_c();
     }
 }

@@ -2,6 +2,7 @@
 //! Must never depend on Bevy or any rendering crate.
 
 pub mod combat;
+pub mod command;
 
 use eydora_core::{EntityId, SimSeed};
 

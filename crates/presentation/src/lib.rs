@@ -1,8 +1,10 @@
 //! Bevy 0.15.3 presentation layer for EYDORA.
 
 pub mod combat_arena;
+pub mod command_battle;
 
 pub use combat_arena::run_prototype_b;
+pub use command_battle::run_prototype_c;
 
 use bevy::{
     asset::RenderAssetUsages,
