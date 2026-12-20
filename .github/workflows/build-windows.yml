@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -32,7 +35,7 @@ jobs:
         run: cargo test -p eydora_core -p eydora_simulation -p eydora_content
       - name: Build eydora_game (release)
         run: cargo build --release -p eydora_game
-      - name: Package Prototype A artifact
+      - name: Package Windows zip
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
@@ -58,9 +61,16 @@ jobs:
           eydora_game.exe
           pause
           "@ | Set-Content -Encoding Ascii dist/run_opengl.bat
-      - name: Upload Windows Prototype A artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: eydora-prototype-a-windows
-          path: dist/
-          retention-days: 14
+          Compress-Archive -Path dist/* -DestinationPath eydora-windows.zip -Force
+      - name: Publish to GitHub Release (latest)
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view latest 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload latest eydora-windows.zip --clobber
+          } else {
+            gh release create latest eydora-windows.zip --title "EYDORA Latest Build" --notes "Automated Windows Release build (Low-End First)"
+          }
