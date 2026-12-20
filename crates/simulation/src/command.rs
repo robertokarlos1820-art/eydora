@@ -214,11 +214,21 @@ pub struct CommandBattleSim {
 
 impl CommandBattleSim {
     pub fn new() -> Self {
+        Self::new_custom(140.0, 8, 8, 8, 8)
+    }
+
+    pub fn new_custom(
+        hero_hp: f32,
+        ally_vanguard: usize,
+        ally_skirmishers: usize,
+        enemy_vanguard: usize,
+        enemy_skirmishers: usize,
+    ) -> Self {
         let mut hero = Fighter::new_hero(EntityId(1));
         hero.pos = [0.0, -10.5];
         hero.yaw = 0.0;
-        hero.hp = 140.0;
         hero.max_hp = 140.0;
+        hero.hp = hero_hp.clamp(20.0, hero.max_hp);
 
         let squads = vec![
             // Allied Squad 0 (key 1)
@@ -259,11 +269,19 @@ impl CommandBattleSim {
             ),
         ];
 
-        let mut units = Vec::with_capacity(32);
+        let counts = [
+            ally_vanguard.min(12),
+            ally_skirmishers.min(12),
+            enemy_vanguard.min(12),
+            enemy_skirmishers.min(12),
+        ];
+
+        let mut units = Vec::with_capacity(counts.iter().sum());
         let mut next_id = 100u64;
-        for sq in &squads {
-            for slot in 0..8 {
-                let pos = formation_slot_world(sq.anchor, sq.facing_yaw, sq.formation, slot, 8);
+        for (sq_idx, sq) in squads.iter().enumerate() {
+            let count = counts[sq_idx];
+            for slot in 0..count {
+                let pos = formation_slot_world(sq.anchor, sq.facing_yaw, sq.formation, slot, count.max(1));
                 units.push(SquadUnit::new(
                     EntityId(next_id),
                     sq.id,

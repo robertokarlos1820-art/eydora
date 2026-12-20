@@ -1,0 +1,500 @@
+//! Headless, deterministic Global Map & Strategic Simulation for EYDORA Prototype D.
+//! 2 Cities, 1 Village, 2 States, autonomous Caravan, Enemy Army, battle transitions & return.
+//! Zero rendering dependencies.
+
+use eydora_core::EntityId;
+
+pub const WORLD_HALF_X: f32 = 24.0;
+pub const WORLD_HALF_Z: f32 = 16.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateId {
+    KingdomOfSolis,
+    IronDominion,
+}
+
+impl StateId {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::KingdomOfSolis => "Kingdom of Solis",
+            Self::IronDominion => "Iron Dominion",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettlementKind {
+    City,
+    Village,
+}
+
+#[derive(Debug, Clone)]
+pub struct Settlement {
+    pub id: EntityId,
+    pub name: &'static str,
+    pub kind: SettlementKind,
+    pub owner: StateId,
+    pub pos: [f32; 2],
+    pub prosperity: f32,
+    pub grain_price: i32,
+    pub recruit_cost: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct Caravan {
+    pub id: EntityId,
+    pub owner: StateId,
+    pub pos: [f32; 2],
+    pub yaw: f32,
+    pub route_index: usize,
+    pub speed: f32,
+    pub deliveries_completed: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct EnemyWarband {
+    pub id: EntityId,
+    pub name: &'static str,
+    pub owner: StateId,
+    pub pos: [f32; 2],
+    pub yaw: f32,
+    pub vanguard: usize,
+    pub skirmishers: usize,
+    pub speed: f32,
+    pub alive: bool,
+    pub respawn_timer: f32,
+    pub patrol_target_idx: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlayerParty {
+    pub pos: [f32; 2],
+    pub yaw: f32,
+    pub speed: f32,
+    pub gold: i32,
+    pub grain: i32,
+    pub hero_hp: f32,
+    pub hero_max_hp: f32,
+    pub vanguard: usize,
+    pub skirmishers: usize,
+    pub battles_won: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PendingEncounter {
+    pub warband_id: EntityId,
+    pub enemy_vanguard: usize,
+    pub enemy_skirmishers: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct BattleOutcome {
+    pub warband_id: EntityId,
+    pub victory: bool,
+    pub retreated: bool,
+    pub hero_hp_left: f32,
+    pub surviving_vanguard: usize,
+    pub surviving_skirmishers: usize,
+    pub enemy_vanguard_left: usize,
+    pub enemy_skirmishers_left: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorldEvent {
+    CaravanDelivered { settlement_name: &'static str },
+    Recruited { vanguard: usize, skirmishers: usize, cost: i32 },
+    BoughtGrain { price: i32 },
+    SoldGrain { price: i32 },
+    RestedAtSettlement { settlement_name: &'static str },
+    EncounterStarted { warband_name: &'static str },
+    WarbandRespawned { warband_name: &'static str },
+}
+
+#[derive(Debug, Clone)]
+pub struct WorldMapSim {
+    pub day: u32,
+    pub hour: f32,
+    pub paused: bool,
+    pub time_scale: f32,
+    pub settlements: Vec<Settlement>,
+    pub caravan: Caravan,
+    pub warband: EnemyWarband,
+    pub player: PlayerParty,
+    pub encounter_cooldown: f32,
+    pub pending_encounter: Option<PendingEncounter>,
+    pub events: Vec<WorldEvent>,
+}
+
+impl WorldMapSim {
+    pub fn new() -> Self {
+        // 2 Cities (Solhaven, Ironhold) + 1 Village (Oakhaven) across 2 States
+        let settlements = vec![
+            Settlement {
+                id: EntityId(10),
+                name: "Solhaven",
+                kind: SettlementKind::City,
+                owner: StateId::KingdomOfSolis,
+                pos: [-14.0, -5.0],
+                prosperity: 70.0,
+                grain_price: 26,
+                recruit_cost: 45,
+            },
+            Settlement {
+                id: EntityId(11),
+                name: "Oakhaven",
+                kind: SettlementKind::Village,
+                owner: StateId::KingdomOfSolis,
+                pos: [-2.5, -10.0],
+                prosperity: 55.0,
+                grain_price: 12,
+                recruit_cost: 35,
+            },
+            Settlement {
+                id: EntityId(12),
+                name: "Ironhold",
+                kind: SettlementKind::City,
+                owner: StateId::IronDominion,
+                pos: [14.5, 7.5],
+                prosperity: 75.0,
+                grain_price: 30,
+                recruit_cost: 50,
+            },
+        ];
+
+        let caravan = Caravan {
+            id: EntityId(20),
+            owner: StateId::KingdomOfSolis,
+            pos: [-12.0, -6.0],
+            yaw: 0.0,
+            route_index: 1, // heading to Oakhaven first, then Solhaven
+            speed: 3.1,
+            deliveries_completed: 0,
+        };
+
+        let warband = EnemyWarband {
+            id: EntityId(30),
+            name: "Iron Vanguard",
+            owner: StateId::IronDominion,
+            pos: [10.0, 5.0],
+            yaw: std::f32::consts::PI,
+            vanguard: 6,
+            skirmishers: 6,
+            speed: 3.4,
+            alive: true,
+            respawn_timer: 0.0,
+            patrol_target_idx: 0,
+        };
+
+        let player = PlayerParty {
+            pos: [-10.5, -5.5],
+            yaw: 0.0,
+            speed: 5.4,
+            gold: 240,
+            grain: 4,
+            hero_hp: 140.0,
+            hero_max_hp: 140.0,
+            vanguard: 6,
+            skirmishers: 6,
+            battles_won: 0,
+        };
+
+        Self {
+            day: 1,
+            hour: 8.0,
+            paused: false,
+            time_scale: 1.0,
+            settlements,
+            caravan,
+            warband,
+            player,
+            encounter_cooldown: 0.0,
+            pending_encounter: None,
+            events: Vec::new(),
+        }
+    }
+
+    /// Returns index of nearest friendly settlement if player is within interaction radius.
+    pub fn nearby_friendly_settlement(&self) -> Option<usize> {
+        let px = self.player.pos[0];
+        let pz = self.player.pos[1];
+        self.settlements.iter().enumerate().find_map(|(idx, s)| {
+            if s.owner != StateId::KingdomOfSolis {
+                return None;
+            }
+            let d = (s.pos[0] - px).hypot(s.pos[1] - pz);
+            if d <= 3.6 {
+                Some(idx)
+            } else {
+                None
+            }
+        })
+    }
+
+    pub fn recruit_at_nearby_settlement(&mut self) -> bool {
+        let Some(idx) = self.nearby_friendly_settlement() else {
+            return false;
+        };
+        let cost = self.settlements[idx].recruit_cost;
+        if self.player.gold < cost || (self.player.vanguard + self.player.skirmishers) >= 20 {
+            return false;
+        }
+        self.player.gold -= cost;
+        self.player.vanguard = (self.player.vanguard + 1).min(10);
+        self.player.skirmishers = (self.player.skirmishers + 1).min(10);
+        self.events.push(WorldEvent::Recruited {
+            vanguard: 1,
+            skirmishers: 1,
+            cost,
+        });
+        true
+    }
+
+    pub fn buy_grain_at_nearby_settlement(&mut self) -> bool {
+        let Some(idx) = self.nearby_friendly_settlement() else {
+            return false;
+        };
+        let price = self.settlements[idx].grain_price;
+        if self.player.gold < price {
+            return false;
+        }
+        self.player.gold -= price;
+        self.player.grain += 1;
+        self.events.push(WorldEvent::BoughtGrain { price });
+        true
+    }
+
+    pub fn sell_grain_at_nearby_settlement(&mut self) -> bool {
+        let Some(idx) = self.nearby_friendly_settlement() else {
+            return false;
+        };
+        if self.player.grain <= 0 {
+            return false;
+        }
+        let price = self.settlements[idx].grain_price;
+        self.player.grain -= 1;
+        self.player.gold += price;
+        self.events.push(WorldEvent::SoldGrain { price });
+        true
+    }
+
+    pub fn rest_at_nearby_settlement(&mut self) -> bool {
+        let Some(idx) = self.nearby_friendly_settlement() else {
+            return false;
+        };
+        self.player.hero_hp = self.player.hero_max_hp;
+        let name = self.settlements[idx].name;
+        self.events.push(WorldEvent::RestedAtSettlement {
+            settlement_name: name,
+        });
+        true
+    }
+
+    pub fn apply_battle_outcome(&mut self, outcome: BattleOutcome) {
+        self.pending_encounter = None;
+        self.encounter_cooldown = 3.0;
+
+        if outcome.victory {
+            self.player.hero_hp = outcome.hero_hp_left.max(25.0);
+            self.player.vanguard = outcome.surviving_vanguard;
+            self.player.skirmishers = outcome.surviving_skirmishers;
+            self.player.gold += 120;
+            self.player.battles_won += 1;
+            if self.warband.id == outcome.warband_id {
+                self.warband.alive = false;
+                self.warband.respawn_timer = 18.0;
+            }
+        } else if outcome.retreated {
+            self.player.hero_hp = outcome.hero_hp_left.max(20.0);
+            self.player.vanguard = outcome.surviving_vanguard;
+            self.player.skirmishers = outcome.surviving_skirmishers;
+            if self.warband.id == outcome.warband_id {
+                self.warband.vanguard = outcome.enemy_vanguard_left.max(1);
+                self.warband.skirmishers = outcome.enemy_skirmishers_left.max(1);
+            }
+            // Push player slightly back toward Solhaven
+            self.player.pos[0] = (self.player.pos[0] - 3.5).clamp(-WORLD_HALF_X, WORLD_HALF_X);
+            self.player.pos[1] = (self.player.pos[1] - 2.0).clamp(-WORLD_HALF_Z, WORLD_HALF_Z);
+        } else {
+            // Defeat: recover at Solhaven with minimal garrison so strategic loop continues
+            self.player.pos = [-12.0, -5.0];
+            self.player.hero_hp = self.player.hero_max_hp * 0.6;
+            self.player.vanguard = outcome.surviving_vanguard.max(3);
+            self.player.skirmishers = outcome.surviving_skirmishers.max(3);
+            self.player.gold = (self.player.gold - 50).max(0);
+        }
+    }
+
+    /// Advance global map simulation. Runs autonomous caravan and warband even if player stands still.
+    pub fn step(&mut self, dt: f32, move_x: f32, move_z: f32) {
+        self.events.clear();
+        if self.paused || self.pending_encounter.is_some() {
+            return;
+        }
+
+        let sim_dt = dt * self.time_scale;
+        self.encounter_cooldown = (self.encounter_cooldown - sim_dt).max(0.0);
+
+        // Advance calendar clock (1 real second = ~0.5 in-game hour)
+        self.hour += sim_dt * 0.5;
+        if self.hour >= 24.0 {
+            self.hour -= 24.0;
+            self.day += 1;
+        }
+
+        // 1. Player party movement
+        let len = move_x.hypot(move_z);
+        if len > 0.001 {
+            let nx = move_x / len;
+            let nz = move_z / len;
+            self.player.pos[0] += nx * self.player.speed * sim_dt;
+            self.player.pos[1] += nz * self.player.speed * sim_dt;
+            self.player.pos[0] = self.player.pos[0].clamp(-WORLD_HALF_X, WORLD_HALF_X);
+            self.player.pos[1] = self.player.pos[1].clamp(-WORLD_HALF_Z, WORLD_HALF_Z);
+            self.player.yaw = nx.atan2(nz);
+        }
+
+        // 2. Autonomous Caravan (Solhaven <-> Oakhaven trade loop)
+        let target_idx = self.caravan.route_index % 2;
+        let target_pos = self.settlements[target_idx].pos;
+        let cdx = target_pos[0] - self.caravan.pos[0];
+        let cdz = target_pos[1] - self.caravan.pos[1];
+        let cdist = cdx.hypot(cdz);
+        if cdist <= 1.2 {
+            self.caravan.deliveries_completed += 1;
+            self.settlements[target_idx].prosperity =
+                (self.settlements[target_idx].prosperity + 2.5).min(100.0);
+            let sname = self.settlements[target_idx].name;
+            self.events
+                .push(WorldEvent::CaravanDelivered { settlement_name: sname });
+            self.caravan.route_index = (self.caravan.route_index + 1) % 2;
+        } else {
+            let nx = cdx / cdist;
+            let nz = cdz / cdist;
+            self.caravan.pos[0] += nx * self.caravan.speed * sim_dt;
+            self.caravan.pos[1] += nz * self.caravan.speed * sim_dt;
+            self.caravan.yaw = nx.atan2(nz);
+        }
+
+        // 3. Autonomous Enemy Warband (patrols border, chases player if close, respawns at Ironhold)
+        if !self.warband.alive {
+            self.warband.respawn_timer -= sim_dt;
+            if self.warband.respawn_timer <= 0.0 {
+                self.warband.alive = true;
+                self.warband.pos = [13.5, 6.5];
+                self.warband.vanguard = 6 + (self.player.battles_won as usize).min(4);
+                self.warband.skirmishers = 6 + (self.player.battles_won as usize).min(4);
+                self.events.push(WorldEvent::WarbandRespawned {
+                    warband_name: self.warband.name,
+                });
+            }
+            return;
+        }
+
+        let patrol_points: [[f32; 2]; 3] = [[3.0, 2.5], [11.0, 6.0], [4.5, -4.5]];
+        let pdx = self.player.pos[0] - self.warband.pos[0];
+        let pdz = self.player.pos[1] - self.warband.pos[1];
+        let pdist = pdx.hypot(pdz);
+
+        // Engage player on contact!
+        if pdist <= 1.9 && self.encounter_cooldown <= 0.0 {
+            self.pending_encounter = Some(PendingEncounter {
+                warband_id: self.warband.id,
+                enemy_vanguard: self.warband.vanguard,
+                enemy_skirmishers: self.warband.skirmishers,
+            });
+            self.events.push(WorldEvent::EncounterStarted {
+                warband_name: self.warband.name,
+            });
+            return;
+        }
+
+        // Chase player if within aggro range (and not standing inside Solhaven safe zone)
+        let player_in_city = self.nearby_friendly_settlement().is_some();
+        let target = if pdist <= 8.0 && !player_in_city && self.encounter_cooldown <= 0.0 {
+            self.player.pos
+        } else {
+            let pt = patrol_points[self.warband.patrol_target_idx % patrol_points.len()];
+            if (pt[0] - self.warband.pos[0]).hypot(pt[1] - self.warband.pos[1]) <= 1.2 {
+                self.warband.patrol_target_idx =
+                    (self.warband.patrol_target_idx + 1) % patrol_points.len();
+            }
+            patrol_points[self.warband.patrol_target_idx % patrol_points.len()]
+        };
+
+        let wdx = target[0] - self.warband.pos[0];
+        let wdz = target[1] - self.warband.pos[1];
+        let wdist = wdx.hypot(wdz);
+        if wdist > 0.2 {
+            let nx = wdx / wdist;
+            let nz = wdz / wdist;
+            self.warband.pos[0] += nx * self.warband.speed * sim_dt;
+            self.warband.pos[1] += nz * self.warband.speed * sim_dt;
+            self.warband.yaw = nx.atan2(nz);
+        }
+    }
+}
+
+impl Default for WorldMapSim {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caravan_operates_autonomously_without_player_input() {
+        let mut world = WorldMapSim::new();
+        for _ in 0..400 {
+            world.step(1.0 / 30.0, 0.0, 0.0);
+        }
+        assert!(world.caravan.deliveries_completed >= 1);
+    }
+
+    #[test]
+    fn village_to_city_grain_trade_earns_profit_and_recruitment_works() {
+        let mut world = WorldMapSim::new();
+        // Move player to Oakhaven village (grain price 12)
+        world.player.pos = world.settlements[1].pos;
+        let start_gold = world.player.gold;
+        assert!(world.buy_grain_at_nearby_settlement());
+        assert_eq!(world.player.gold, start_gold - 12);
+
+        // Move player to Solhaven city (grain price 26)
+        world.player.pos = world.settlements[0].pos;
+        assert!(world.sell_grain_at_nearby_settlement());
+        assert_eq!(world.player.gold, start_gold + 14);
+
+        let before_v = world.player.vanguard;
+        assert!(world.recruit_at_nearby_settlement());
+        assert_eq!(world.player.vanguard, before_v + 1);
+    }
+
+    #[test]
+    fn warband_contact_triggers_encounter_and_victory_returns_loot() {
+        let mut world = WorldMapSim::new();
+        world.player.pos = world.warband.pos;
+        world.step(1.0 / 30.0, 0.0, 0.0);
+
+        let enc = world.pending_encounter.expect("encounter should trigger");
+        let gold_before = world.player.gold;
+        world.apply_battle_outcome(BattleOutcome {
+            warband_id: enc.warband_id,
+            victory: true,
+            retreated: false,
+            hero_hp_left: 110.0,
+            surviving_vanguard: 5,
+            surviving_skirmishers: 4,
+            enemy_vanguard_left: 0,
+            enemy_skirmishers_left: 0,
+        });
+
+        assert!(world.pending_encounter.is_none());
+        assert!(!world.warband.alive);
+        assert_eq!(world.player.gold, gold_before + 120);
+        assert_eq!(world.player.vanguard, 5);
+        assert_eq!(world.player.skirmishers, 4);
+    }
+}

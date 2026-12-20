@@ -3,6 +3,7 @@
 
 pub mod combat;
 pub mod command;
+pub mod world_map;
 
 use eydora_core::{EntityId, SimSeed};
 
