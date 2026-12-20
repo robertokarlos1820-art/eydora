@@ -158,7 +158,7 @@ pub fn run_prototype_d() {
             FrameTimeDiagnosticsPlugin::default(),
         ))
         .init_state::<CampaignScreen>()
-        .add_systems(Startup, setup_shared_camera_and_assets)
+        .add_systems(PreStartup, setup_shared_camera_and_assets)
         // World Map lifecycle
         .add_systems(OnEnter(CampaignScreen::WorldMap), spawn_world_map_scene)
         .add_systems(
