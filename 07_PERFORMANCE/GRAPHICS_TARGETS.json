@@ -1,0 +1,59 @@
+{
+  "status": "unverified_design_targets",
+  "profiles": {
+    "Survival": {
+      "system_ram_gb": 4,
+      "target_fps": 30,
+      "visible_units": [
+        16,
+        24
+      ],
+      "texture_size": 128,
+      "shadows": false,
+      "simple_lighting": true,
+      "particles": "minimal"
+    },
+    "Potato": {
+      "system_ram_gb": 4,
+      "target_fps": 30,
+      "visible_units": [
+        30,
+        50
+      ],
+      "texture_size": 256,
+      "shadows": false,
+      "simple_lighting": true,
+      "particles": "very_low"
+    },
+    "Low": {
+      "system_ram_gb": 8,
+      "visible_units": [
+        60,
+        100
+      ],
+      "texture_size": 512,
+      "shadows": "limited"
+    },
+    "Medium": {
+      "system_ram_gb": 8,
+      "visible_units": [
+        100,
+        180
+      ],
+      "texture_size": 1024
+    },
+    "High": {
+      "system_ram_gb": 16,
+      "visible_units": [
+        200,
+        400
+      ],
+      "texture_size": 2048
+    },
+    "Ultra": {
+      "system_ram_gb": 32,
+      "visible_units_min": 500,
+      "texture_size": 4096
+    }
+  }
+}

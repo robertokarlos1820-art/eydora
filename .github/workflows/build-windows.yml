@@ -1,0 +1,66 @@
+name: EYDORA Cloud Build (Windows + Headless Tests)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  headless-tests:
+    name: Headless Simulation Tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run headless crate tests (core, simulation, content)
+        run: cargo test -p eydora_core -p eydora_simulation -p eydora_content
+
+  build-windows:
+    name: Build Windows Release (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run workspace unit tests
+        run: cargo test -p eydora_core -p eydora_simulation -p eydora_content
+      - name: Build eydora_game (release)
+        run: cargo build --release -p eydora_game
+      - name: Package Prototype A artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/eydora_game.exe dist/eydora_game.exe
+          @"
+          @echo off
+          set WGPU_BACKEND=dx12
+          set RUST_LOG=info,wgpu=warn
+          eydora_game.exe
+          pause
+          "@ | Set-Content -Encoding Ascii dist/run_dx12.bat
+          @"
+          @echo off
+          set WGPU_BACKEND=vulkan
+          set RUST_LOG=info,wgpu=warn
+          eydora_game.exe
+          pause
+          "@ | Set-Content -Encoding Ascii dist/run_vulkan.bat
+          @"
+          @echo off
+          set WGPU_BACKEND=gl
+          set RUST_LOG=info,wgpu=warn
+          eydora_game.exe
+          pause
+          "@ | Set-Content -Encoding Ascii dist/run_opengl.bat
+      - name: Upload Windows Prototype A artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eydora-prototype-a-windows
+          path: dist/
+          retention-days: 14

@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/simulation",
+    "crates/content",
+    "crates/presentation",
+    "apps/game",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+eydora_core = { path = "crates/core" }
+eydora_simulation = { path = "crates/simulation" }
+eydora_content = { path = "crates/content" }
+eydora_presentation = { path = "crates/presentation" }
+bevy = "0.15.3"
+
+# Low-End First build profiles: keep target/ compact and runtime fast.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

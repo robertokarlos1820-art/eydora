@@ -1,0 +1,71 @@
+{
+  "status": "design_targets",
+  "unit": "triangles",
+  "lod_order": [
+    "LOD0",
+    "LOD1",
+    "LOD2",
+    "LOD3"
+  ],
+  "assets": {
+    "player": [
+      6000,
+      3000,
+      1200,
+      500
+    ],
+    "soldier": [
+      2500,
+      1200,
+      500,
+      150
+    ],
+    "horse": [
+      3000,
+      1500,
+      600,
+      200
+    ],
+    "small_monster": [
+      2000,
+      1000,
+      400,
+      100
+    ],
+    "large_monster": [
+      6000,
+      3000,
+      1000,
+      300
+    ],
+    "boss": [
+      12000,
+      6000,
+      2500,
+      800
+    ],
+    "tree": [
+      300,
+      150,
+      50,
+      8
+    ],
+    "house": [
+      1500,
+      700,
+      250,
+      60
+    ],
+    "weapon": [
+      400,
+      200,
+      80,
+      20
+    ]
+  },
+  "standard_soldier": {
+    "max_materials": 2,
+    "target_bones": 32,
+    "potato_texture_size": 256
+  }
+}

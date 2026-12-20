@@ -1,0 +1,73 @@
+{
+  "entry_point": "START_HERE.md",
+  "mandatory": [
+    "AGENTS.md",
+    "PROJECT_MANIFEST.json",
+    "AI_CONTEXT/QUICK_CONTEXT.md",
+    "12_MEMORY/PROJECT_STATE.md",
+    "12_MEMORY/CURRENT_TASK.md"
+  ],
+  "topics": {
+    "vision": [
+      "00_PROJECT/PROJECT_VISION.md"
+    ],
+    "game_design": [
+      "01_GAME_DESIGN/GDD_MASTER.md"
+    ],
+    "world": [
+      "02_WORLD/WORLD_BIBLE.md"
+    ],
+    "shards": [
+      "02_WORLD/DIVINE_SHARDS.md"
+    ],
+    "story": [
+      "03_NARRATIVE/NARRATIVE_BIBLE.md"
+    ],
+    "companions": [
+      "03_NARRATIVE/COMPANIONS_AND_QUESTS.md"
+    ],
+    "character": [
+      "04_GAMEPLAY_SYSTEMS/CHARACTER.md"
+    ],
+    "combat": [
+      "04_GAMEPLAY_SYSTEMS/COMBAT.md"
+    ],
+    "items": [
+      "04_GAMEPLAY_SYSTEMS/ITEMS_AND_DUNGEONS.md"
+    ],
+    "army": [
+      "05_STRATEGY/ARMY.md"
+    ],
+    "simulation": [
+      "05_STRATEGY/WORLD_SIMULATION.md"
+    ],
+    "technical": [
+      "06_TECHNICAL/TDD_MASTER.md",
+      "06_TECHNICAL/DEPENDENCY_POLICY.md"
+    ],
+    "performance": [
+      "07_PERFORMANCE/LOW_END_FIRST.md",
+      "07_PERFORMANCE/GRAPHICS_TARGETS.json"
+    ],
+    "art": [
+      "08_ART/ART_BIBLE.md",
+      "08_ART/ASSET_BUDGETS.json"
+    ],
+    "mcp": [
+      "09_AI_DEVELOPMENT/MCP_REGISTRY.json",
+      "09_AI_DEVELOPMENT/AI_WORKFLOW.md"
+    ],
+    "production": [
+      "10_PRODUCTION/ROADMAP.md",
+      "10_PRODUCTION/RISKS.md"
+    ],
+    "testing": [
+      "11_TESTING/TEST_STRATEGY.md"
+    ],
+    "audit": [
+      "13_REVIEWS/REVIEW_STATUS.md",
+      "13_REVIEWS/APPROVED_CHANGES.json",
+      "14_AGENT_PROMPTS/ASTRA_6_3_REVIEW.md"
+    ]
+  }
+}

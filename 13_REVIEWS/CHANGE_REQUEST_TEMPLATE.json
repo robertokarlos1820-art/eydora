@@ -1,0 +1,20 @@
+{
+  "id": "CR-019",
+  "title": "",
+  "status": "pending_approval",
+  "category": "",
+  "priority": "",
+  "problem": "",
+  "proposed_solution": "",
+  "benefits": [],
+  "disadvantages": [],
+  "alternatives": [],
+  "affected_systems": [],
+  "performance_impact": {
+    "ram": "unknown",
+    "cpu": "unknown",
+    "gpu": "unknown"
+  },
+  "requires_owner_approval": true,
+  "owner_decision": null
+}

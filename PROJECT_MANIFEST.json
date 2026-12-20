@@ -1,0 +1,34 @@
+{
+  "project_id": "eydora",
+  "title": "EYDORA: Shattered Divinity",
+  "title_ru": "Эйдора: Расколотая божественность",
+  "documentation_version": "1.0.0",
+  "game_version": "0.0.0",
+  "stage": "pre-production",
+  "concept_status": "approved",
+  "approved_changes": 18,
+  "astra_review": "pending",
+  "implementation_status": "prototype_a_scaffolded_uncompiled",
+  "language": "Rust",
+  "engine": "Bevy",
+  "modeling": "Blender",
+  "architecture": [
+    "ECS",
+    "Data-Driven"
+  ],
+  "platforms": [
+    "Windows",
+    "Linux"
+  ],
+  "documentation_language": "ru",
+  "target_minimum_ram_gb": 4,
+  "target_minimum_fps": 30,
+  "performance_verified": false,
+  "hardware_verified": true,
+  "offline_gameplay": true,
+  "runtime_llm_required": false,
+  "mod_support_planned": true,
+  "development_principle": "Low-End First",
+  "owner_approval_required": true,
+  "current_milestone": "PREPRODUCTION_REVIEW"
+}

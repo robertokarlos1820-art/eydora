@@ -1,0 +1,167 @@
+{
+  "approved_count": 18,
+  "changes": [
+    {
+      "id": "CR-001",
+      "title": "Живое наследие мёртвых богов",
+      "priority": "critical",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-002",
+      "title": "Основной сценарий из пяти актов",
+      "priority": "critical",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-003",
+      "title": "Многоуровневые игровые циклы",
+      "priority": "critical",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-004",
+      "title": "Семь жизненных путей",
+      "priority": "high",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-005",
+      "title": "Четыре направления развития",
+      "priority": "high",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-006",
+      "title": "Баланс героя и армии",
+      "priority": "critical",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-007",
+      "title": "Система мирового равновесия",
+      "priority": "critical",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-008",
+      "title": "Всемирная летопись",
+      "priority": "high",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-009",
+      "title": "Причинно-следственные задания",
+      "priority": "high",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-010",
+      "title": "Гибридная генерация мира",
+      "priority": "high",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-011",
+      "title": "Три масштаба армии",
+      "priority": "high",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-012",
+      "title": "Система уникальных спутников",
+      "priority": "high",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-013",
+      "title": "Упрощённая начальная архитектура Rust",
+      "priority": "critical",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-014",
+      "title": "Low-End First и Survival",
+      "priority": "critical",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-015",
+      "title": "Без обязательной внутриигровой LLM",
+      "priority": "high",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-016",
+      "title": "Пять прототипов до MVP",
+      "priority": "critical",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-017",
+      "title": "Архитектурная поддержка модов",
+      "priority": "medium",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    },
+    {
+      "id": "CR-018",
+      "title": "Конституция AI-агентов",
+      "priority": "critical",
+      "status": "approved",
+      "approved_by": "project_owner",
+      "approval_basis": "owner_selected_option_A",
+      "implementation_status": "not_started"
+    }
+  ]
+}

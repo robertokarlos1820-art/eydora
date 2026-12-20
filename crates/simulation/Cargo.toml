@@ -1,0 +1,8 @@
+[package]
+name = "eydora_simulation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eydora_core.workspace = true

@@ -1,0 +1,159 @@
+{
+  "repository_count": 14,
+  "repositories": [
+    {
+      "name": "awesome-gamedev-agent-skills",
+      "repository": "https://github.com/gamedev-skills/awesome-gamedev-agent-skills",
+      "category": "skills_catalog",
+      "intended_purpose": "Подбор навыков разработки игр",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "bevy-skills",
+      "repository": "https://github.com/chrisgliddon/bevy-skills",
+      "category": "skills",
+      "intended_purpose": "Bevy, Rust, ECS",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "blender-mcp-rs",
+      "repository": "https://github.com/zachshallbetter/blender-mcp-rs",
+      "category": "mcp_candidate",
+      "intended_purpose": "Управление Blender",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "rust-blender-mcp",
+      "repository": "https://github.com/EL4CTEO/rust-blender-mcp",
+      "category": "mcp_candidate",
+      "intended_purpose": "Альтернативная интеграция Blender",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "rust-mcp-server",
+      "repository": "https://github.com/Vaiz/rust-mcp-server",
+      "category": "mcp_candidate",
+      "intended_purpose": "Автоматизация работы с Rust",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "sqz",
+      "repository": "https://github.com/ojuschugh1/sqz",
+      "category": "context_tool_candidate",
+      "intended_purpose": "Оптимизация объёма данных",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "token-optimizer-mcp",
+      "repository": "https://github.com/ooples/token-optimizer-mcp",
+      "category": "mcp_candidate",
+      "intended_purpose": "Оптимизация токенов",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "mcp-compressor",
+      "repository": "https://github.com/atlassian-labs/mcp-compressor",
+      "category": "mcp_candidate",
+      "intended_purpose": "Сжатие результатов MCP",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "Agent-Skills-for-Context-Engineering",
+      "repository": "https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering",
+      "category": "skills",
+      "intended_purpose": "Контекстная инженерия",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "ast-grep-mcp-rs",
+      "repository": "https://github.com/GodSpeedAI/ast-grep-mcp-rs",
+      "category": "mcp_candidate",
+      "intended_purpose": "Структурный анализ исходного кода",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "code-graph-mcp",
+      "repository": "https://github.com/sdsrss/code-graph-mcp",
+      "category": "mcp_candidate",
+      "intended_purpose": "Граф зависимостей исходного кода",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "ghx_proc_gen",
+      "repository": "https://github.com/Henauxg/ghx_proc_gen",
+      "category": "rust_library_candidate",
+      "intended_purpose": "Процедурная генерация",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "mcp-game-asset-gen",
+      "repository": "https://github.com/Flux159/mcp-game-asset-gen",
+      "category": "mcp_candidate",
+      "intended_purpose": "Генерация игровых материалов",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    },
+    {
+      "name": "ludo-mcp",
+      "repository": "https://github.com/Ludo-AI/ludo-mcp",
+      "category": "mcp_candidate",
+      "intended_purpose": "Проработка игровых концепций и материалов",
+      "selected_by_owner": true,
+      "verification_status": "pending",
+      "installation_status": "not_installed",
+      "license_status": "not_verified",
+      "enabled": false
+    }
+  ]
+}
