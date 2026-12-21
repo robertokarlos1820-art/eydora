@@ -689,7 +689,7 @@ fn step_command_sim(
                     world.banner_text = "DEFEAT! Press [R] to Retry".to_string();
                     world.banner_timer = 99.0;
                 }
-                CommandEvent::HeroHitUnit { .. } => {}
+                _ => {}
             }
         }
     }
