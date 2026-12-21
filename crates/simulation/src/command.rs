@@ -428,7 +428,7 @@ impl CommandBattleSim {
                 base_damage: st.damage + c.bonus_damage,
                 base_speed: st.speed * 1.1,
                 attack_range: st.attack_range,
-                base_attack_cd: st.attack_cd * 0.88,
+                base_attack_cd: st.attack_cooldown * 0.88,
                 attack_cooldown: 0.3,
                 attack_anim_timer: 0.0,
                 hit_flash_timer: 0.0,
