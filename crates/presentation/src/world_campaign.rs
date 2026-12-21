@@ -29,8 +29,8 @@ use eydora_simulation::{
     },
     troops::{ArmyRoster, TroopType},
     world_map::{
-        BattleOutcome, PendingEncounter, SettlementKind, StateId, WorldEvent, WorldMapSim,
-        WORLD_HALF_X, WORLD_HALF_Z,
+        world_terrain_height, BattleOutcome, PendingEncounter, SettlementKind, StateId, WorldEvent,
+        WorldMapSim, WORLD_HALF_X, WORLD_HALF_Z,
     },
 };
 
@@ -40,6 +40,7 @@ use crate::{
     i18n::{class_title, climate_label, item_name, shard_location_label, Language},
     icons::UiIcons,
     sfx::{AmbienceAudio, SfxAssets},
+    stylized_shader::{StylizedMaterial, StylizedShaderPlugin, StylizedUniform},
     textures::{build_painted_ground_texture, build_stone_steel_texture},
     ui_panels::{
         load_embedded_cyrillic_font, spawn_army_modal, spawn_character_create_ui,
@@ -48,10 +49,10 @@ use crate::{
         UiFont,
     },
     visuals::{
-        build_battle_ground_mesh, build_hero_body_mesh, build_hero_shield_mesh,
-        build_hero_sword_mesh, build_pine_tree_mesh, build_ruined_column_mesh,
-        build_shadow_disc_mesh, build_siege_wall_mesh, build_slash_arc_mesh, build_spark_mesh,
-        build_world_ground_mesh,
+        build_battle_ground_mesh, build_hero_body_mesh, build_hero_leg_mesh,
+        build_hero_shield_mesh, build_hero_sword_mesh, build_pine_tree_mesh,
+        build_ruined_column_mesh, build_shadow_disc_mesh, build_siege_wall_mesh,
+        build_slash_arc_mesh, build_spark_mesh, build_world_ground_mesh,
     },
 };
 
@@ -109,6 +110,9 @@ struct CampaignAssets {
     ground_mat: Handle<StandardMaterial>,
     stone_mat: Handle<StandardMaterial>,
     shadow_mat: Handle<StandardMaterial>,
+    cel_ground_mat: Handle<StylizedMaterial>,
+    cel_stone_mat: Handle<StylizedMaterial>,
+    cel_unit_mat: Handle<StylizedMaterial>,
     hit_flash_mat: Handle<StandardMaterial>,
     telegraph_mat: Handle<StandardMaterial>,
     stagger_mat: Handle<StandardMaterial>,
@@ -146,6 +150,7 @@ struct CampaignAssets {
     battle_ground_mesh: Handle<Mesh>,
     dungeon_ground_mesh: Handle<Mesh>,
     hero_body_mesh: Handle<Mesh>,
+    hero_leg_mesh: Handle<Mesh>,
     hero_sword_mesh: Handle<Mesh>,
     hero_storm_sword_mesh: Handle<Mesh>,
     hero_shield_mesh: Handle<Mesh>,
@@ -226,6 +231,10 @@ struct BattleLegendText;
 struct HeroRoot;
 #[derive(Component)]
 struct HeroBodyVisual;
+#[derive(Component)]
+struct HeroLeftLeg;
+#[derive(Component)]
+struct HeroRightLeg;
 #[derive(Component)]
 struct HeroSwordPivot;
 #[derive(Component)]
@@ -347,6 +356,7 @@ pub fn run_prototype_d() {
                 ..default()
             }),
             FrameTimeDiagnosticsPlugin::default(),
+            StylizedShaderPlugin,
         ))
         .init_state::<CampaignScreen>()
         .add_systems(Startup, setup_shared_camera_and_assets)
@@ -453,6 +463,7 @@ fn setup_shared_camera_and_assets(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut cel_materials: ResMut<Assets<StylizedMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut fonts: ResMut<Assets<Font>>,
     mut audio_assets: ResMut<Assets<AudioSource>>,
@@ -482,16 +493,41 @@ fn setup_shared_camera_and_assets(
     let ground_tex = images.add(build_painted_ground_texture());
     let ground_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
-        base_color_texture: Some(ground_tex),
+        base_color_texture: Some(ground_tex.clone()),
         unlit: true,
         ..default()
     });
     let stone_tex = images.add(build_stone_steel_texture());
     let stone_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
-        base_color_texture: Some(stone_tex),
+        base_color_texture: Some(stone_tex.clone()),
         unlit: true,
         ..default()
+    });
+    let base_uniform = StylizedUniform {
+        sun_dir: Vec4::new(0.48, 0.80, 0.36, 0.0),
+        sun_color: Vec4::new(1.0, 0.95, 0.84, 1.0),
+        shadow_tint: Vec4::new(0.48, 0.56, 0.70, 1.0),
+        fog_color: Vec4::new(0.60, 0.70, 0.78, 1.0),
+        params: Vec4::new(0.45, 58.0, 145.0, 1.0),
+    };
+    let cel_ground_mat = cel_materials.add(StylizedMaterial {
+        uniform: base_uniform,
+        base_tex: ground_tex.clone(),
+    });
+    let cel_stone_mat = cel_materials.add(StylizedMaterial {
+        uniform: StylizedUniform {
+            params: Vec4::new(0.60, 42.0, 115.0, 1.0),
+            ..base_uniform
+        },
+        base_tex: stone_tex,
+    });
+    let cel_unit_mat = cel_materials.add(StylizedMaterial {
+        uniform: StylizedUniform {
+            params: Vec4::new(0.85, 52.0, 138.0, 0.0),
+            ..base_uniform
+        },
+        base_tex: ground_tex,
     });
     let shadow_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
@@ -682,13 +718,8 @@ fn setup_shared_camera_and_assets(
         ),
     ]));
 
-    let hero_body_mesh = meshes.add(build_merged_box_mesh(&[
-        (Vec3::new(0.0, 0.38, 0.0), Vec3::new(0.46, 0.76, 0.32), [0.16, 0.16, 0.18, 1.0]),
-        (Vec3::new(0.0, 1.08, 0.0), Vec3::new(0.60, 0.68, 0.38), [0.22, 0.42, 0.74, 1.0]),
-        (Vec3::new(0.0, 1.36, 0.0), Vec3::new(0.74, 0.18, 0.40), [0.90, 0.72, 0.24, 1.0]),
-        (Vec3::new(0.0, 1.62, 0.0), Vec3::new(0.34, 0.36, 0.34), [0.84, 0.68, 0.54, 1.0]),
-        (Vec3::new(0.0, 0.96, -0.24), Vec3::new(0.48, 0.90, 0.08), [0.76, 0.16, 0.16, 1.0]),
-    ]));
+    let hero_body_mesh = meshes.add(build_hero_body_mesh(None));
+    let hero_leg_mesh = meshes.add(build_hero_leg_mesh());
     let hero_sword_mesh = meshes.add(build_merged_box_mesh(&[
         (Vec3::new(0.0, 0.0, 0.12), Vec3::new(0.08, 0.08, 0.26), [0.36, 0.24, 0.14, 1.0]),
         (Vec3::new(0.0, 0.0, 0.26), Vec3::new(0.28, 0.08, 0.07), [0.86, 0.70, 0.24, 1.0]),
@@ -722,22 +753,16 @@ fn setup_shared_camera_and_assets(
     let ally_mage_mesh = meshes.add(load_embedded_glb(include_bytes!(
         "../assets/models/storm_mage.glb"
     )));
-    let enemy_vanguard_mesh = meshes.add(build_soldier_mesh(
-        [0.52, 0.16, 0.16, 1.0],
-        [0.24, 0.22, 0.24, 1.0],
-        true,
-    ));
-    let enemy_skirmisher_mesh = meshes.add(build_soldier_mesh(
-        [0.68, 0.30, 0.14, 1.0],
-        [0.28, 0.24, 0.22, 1.0],
-        false,
-    ));
-    let enemy_archer_mesh = meshes.add(build_merged_box_mesh(&[
-        (Vec3::new(0.0, 0.36, 0.0), Vec3::new(0.38, 0.72, 0.26), [0.16, 0.14, 0.14, 1.0]),
-        (Vec3::new(0.0, 1.00, 0.0), Vec3::new(0.46, 0.60, 0.30), [0.46, 0.18, 0.20, 1.0]),
-        (Vec3::new(0.0, 1.48, 0.0), Vec3::new(0.28, 0.30, 0.28), [0.40, 0.38, 0.40, 1.0]),
-        (Vec3::new(0.28, 1.05, 0.32), Vec3::new(0.08, 0.85, 0.14), [0.36, 0.24, 0.16, 1.0]),
-    ]));
+    // Sculpted Iron Dominion Enemy .glb models!
+    let enemy_vanguard_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/dominion_knight.glb"
+    )));
+    let enemy_skirmisher_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/dominion_raider.glb"
+    )));
+    let enemy_archer_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/dominion_archer.glb"
+    )));
     let arrow_mesh = meshes.add(build_merged_box_mesh(&[(
         Vec3::ZERO,
         Vec3::new(0.08, 0.08, 0.95),
@@ -778,6 +803,9 @@ fn setup_shared_camera_and_assets(
         ground_mat,
         stone_mat,
         shadow_mat,
+        cel_ground_mat,
+        cel_stone_mat,
+        cel_unit_mat,
         hit_flash_mat,
         telegraph_mat,
         stagger_mat,
@@ -813,6 +841,7 @@ fn setup_shared_camera_and_assets(
         battle_ground_mesh,
         dungeon_ground_mesh,
         hero_body_mesh,
+        hero_leg_mesh,
         hero_sword_mesh,
         hero_storm_sword_mesh,
         hero_shield_mesh,
@@ -1040,17 +1069,18 @@ fn spawn_world_map_scene(
     let font = &ui_font.0;
     commands.spawn((
         Mesh3d(assets.world_ground_mesh.clone()),
-        MeshMaterial3d(assets.ground_mat.clone()),
+        MeshMaterial3d(assets.cel_ground_mat.clone()),
         Transform::default(),
         WorldSceneEntity,
     ));
 
-    // Classical Titan Quest ruined columns framing Sunken Sanctum
-    for (cx, cz) in [(-12.6, 12.6), (-7.4, 12.6), (-12.6, 16.4), (-7.4, 16.4)] {
+    // Classical Titan Quest ruined columns framing Sunken Sanctum [-22, 33]
+    for (cx, cz) in [(-25.5, 29.5), (-18.5, 29.5), (-25.5, 36.5), (-18.5, 36.5)] {
+        let cy = world_terrain_height(cx, cz).max(0.0);
         commands.spawn((
             Mesh3d(assets.ruined_column_mesh.clone()),
-            MeshMaterial3d(assets.normal_mat.clone()),
-            Transform::from_xyz(cx, 0.0, cz).with_scale(Vec3::splat(0.75)),
+            MeshMaterial3d(assets.cel_unit_mat.clone()),
+            Transform::from_xyz(cx, cy, cz).with_scale(Vec3::splat(0.95)),
             WorldSceneEntity,
         ));
     }
@@ -1071,21 +1101,31 @@ fn spawn_world_map_scene(
         ));
     }
 
-    // Stylized pine forest clusters across the Solis plains (zero FPS impact!)
+    // Expanded stylized pine forest clusters seated on real 3D terrain elevation!
     for (tx, tz) in [
-        (-24.0, -2.0), (-22.5, -1.0), (-25.0, -3.5),
-        (-15.5, 8.0), (-14.0, 9.2), (-16.5, 9.5),
-        (-11.0, -14.0), (-9.5, -15.5), (-12.5, -15.0),
-        (-5.5, -8.5), (-4.0, -9.2), (-6.5, 1.5),
-        (-19.5, 4.5), (-21.0, 3.0), (-2.0, 11.5),
-        (8.0, -12.0), (10.5, -13.5), (14.5, -2.0),
+        (-54.0, -5.0), (-51.0, -2.0), (-56.0, -8.5),
+        (-36.0, 18.0), (-32.0, 21.0), (-38.0, 22.0),
+        (-25.0, -32.0), (-22.0, -35.0), (-28.0, -34.0),
+        (-13.0, -19.0), (-10.0, -21.0), (-15.0, 4.0),
+        (-45.0, 11.0), (-48.0, 8.0), (-5.0, 26.0),
+        (18.0, -26.0), (24.0, -30.0), (32.0, -5.0),
+        (36.0, 18.0), (40.0, 20.0), (-60.0, 14.0),
     ] {
-        commands.spawn((
-            Mesh3d(assets.pine_tree_mesh.clone()),
-            MeshMaterial3d(assets.normal_mat.clone()),
-            Transform::from_xyz(tx, 0.0, tz),
-            WorldSceneEntity,
-        ));
+        let ty = world_terrain_height(tx, tz).max(0.05);
+        commands
+            .spawn((
+                Mesh3d(assets.pine_tree_mesh.clone()),
+                MeshMaterial3d(assets.cel_unit_mat.clone()),
+                Transform::from_xyz(tx, ty, tz).with_scale(Vec3::splat(1.25)),
+                WorldSceneEntity,
+            ))
+            .with_children(|p| {
+                p.spawn((
+                    Mesh3d(assets.shadow_disc_mesh.clone()),
+                    MeshMaterial3d(assets.shadow_mat.clone()),
+                    Transform::default().with_scale(Vec3::splat(1.4)),
+                ));
+            });
     }
 
     for s in &campaign.world.settlements {
@@ -1097,12 +1137,21 @@ fn spawn_world_map_scene(
             (StateId::IronDominion, SettlementKind::Village) => assets.solis_village_mesh.clone(),
             (StateId::IronDominion, SettlementKind::City) => assets.iron_city_mesh.clone(),
         };
-        commands.spawn((
-            Mesh3d(mesh),
-            MeshMaterial3d(assets.normal_mat.clone()),
-            Transform::from_xyz(s.pos[0], 0.0, s.pos[1]),
-            WorldSceneEntity,
-        ));
+        let sy = world_terrain_height(s.pos[0], s.pos[1]).max(0.05);
+        commands
+            .spawn((
+                Mesh3d(mesh),
+                MeshMaterial3d(assets.cel_unit_mat.clone()),
+                Transform::from_xyz(s.pos[0], sy, s.pos[1]).with_scale(Vec3::splat(1.18)),
+                WorldSceneEntity,
+            ))
+            .with_children(|p| {
+                p.spawn((
+                    Mesh3d(assets.shadow_disc_mesh.clone()),
+                    MeshMaterial3d(assets.shadow_mat.clone()),
+                    Transform::default().with_scale(Vec3::splat(3.2)),
+                ));
+            });
     }
 
     // Glowing Storm Spire atop Solhaven (visible only when Shard is enshrined in Solhaven!)
@@ -1870,6 +1919,8 @@ fn update_world_map_sim(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mut clear_color: ResMut<ClearColor>,
+    mut cel_materials: ResMut<Assets<StylizedMaterial>>,
+    assets: Res<CampaignAssets>,
     mut fog_q: Query<&mut DistanceFog, With<Camera3d>>,
     mut campaign: ResMut<CampaignState>,
     mut next_state: ResMut<NextState<CampaignScreen>>,
@@ -1879,18 +1930,38 @@ fn update_world_map_sim(
         campaign.banner_timer = (campaign.banner_timer - dt).max(0.0);
     }
 
-    // Smooth Day / Night & Weather Sky + Horizon Fog Cycle (Dawn -> Day -> Sunset -> Twilight!)
+    // Smooth Day / Night & Weather Sky + Stylized Shader Sunlight + Horizon Fog!
     let hr = campaign.world.hour;
-    let day_sky = if (5.0..8.0).contains(&hr) {
+    let (day_sky, sun_col, sh_tint, sun_dir) = if (5.0..8.0).contains(&hr) {
         let t = (hr - 5.0) / 3.0;
-        Color::srgb(0.22 + 0.58 * t, 0.26 + 0.42 * t, 0.38 + 0.34 * t)
+        (
+            Color::srgb(0.22 + 0.58 * t, 0.26 + 0.42 * t, 0.38 + 0.34 * t),
+            Vec4::new(1.0, 0.78 + 0.17 * t, 0.58 + 0.26 * t, 1.0),
+            Vec4::new(0.42, 0.46, 0.62, 1.0),
+            Vec4::new(0.75, 0.45 + 0.35 * t, 0.30, 0.0),
+        )
     } else if (8.0..17.0).contains(&hr) {
-        Color::srgb(0.60, 0.70, 0.78)
+        (
+            Color::srgb(0.60, 0.70, 0.78),
+            Vec4::new(1.0, 0.95, 0.84, 1.0),
+            Vec4::new(0.48, 0.56, 0.70, 1.0),
+            Vec4::new(0.48, 0.80, 0.36, 0.0),
+        )
     } else if (17.0..20.5).contains(&hr) {
         let t = (hr - 17.0) / 3.5;
-        Color::srgb(0.76 - 0.56 * t, 0.50 - 0.32 * t, 0.42 - 0.14 * t)
+        (
+            Color::srgb(0.76 - 0.56 * t, 0.50 - 0.32 * t, 0.42 - 0.14 * t),
+            Vec4::new(1.0 - 0.35 * t, 0.68 - 0.25 * t, 0.44 + 0.15 * t, 1.0),
+            Vec4::new(0.40, 0.38, 0.56, 1.0),
+            Vec4::new(-0.72, 0.55 - 0.25 * t, 0.35, 0.0),
+        )
     } else {
-        Color::srgb(0.15, 0.19, 0.30)
+        (
+            Color::srgb(0.15, 0.19, 0.30),
+            Vec4::new(0.54, 0.64, 0.86, 1.0),
+            Vec4::new(0.22, 0.26, 0.42, 1.0),
+            Vec4::new(-0.35, 0.75, -0.35, 0.0),
+        )
     };
     let final_sky = match campaign.world.shard.climate_state() {
         WorldClimateState::Calm => day_sky,
@@ -1898,6 +1969,16 @@ fn update_world_map_sim(
         WorldClimateState::SolisStormBlessed => day_sky,
     };
     clear_color.0 = final_sky;
+    let srgba = final_sky.to_srgba();
+    let fog_vec = Vec4::new(srgba.red, srgba.green, srgba.blue, 1.0);
+    for h in [&assets.cel_ground_mat, &assets.cel_stone_mat, &assets.cel_unit_mat] {
+        if let Some(m) = cel_materials.get_mut(h) {
+            m.uniform.sun_dir = sun_dir;
+            m.uniform.sun_color = sun_col;
+            m.uniform.shadow_tint = sh_tint;
+            m.uniform.fog_color = fog_vec;
+        }
+    }
     for mut fog in &mut fog_q {
         fog.color = final_sky;
     }
@@ -2112,19 +2193,21 @@ fn update_world_map_sim(
 
     // Settlement actions
     if keys.just_pressed(KeyCode::F1) && campaign.world.recruit_at_nearby_settlement() {
-        campaign.banner_text = "RECRUITED +1 VANGUARD, +1 SKIRMISHER".to_string();
+        campaign.banner_text = lang
+            .t("НАНЯТЫ ВОИНЫ: +1 ПЕХОТИНЕЦ, +1 ЗАСТРЕЛЬЩИК", "RECRUITED +1 VANGUARD, +1 SKIRMISHER")
+            .to_string();
         campaign.banner_timer = 1.6;
     }
     if keys.just_pressed(KeyCode::F2) && campaign.world.buy_grain_at_nearby_settlement() {
-        campaign.banner_text = "BOUGHT 1 GRAIN".to_string();
+        campaign.banner_text = lang.t("КУПЛЕНО: 1 ЗЕРНО", "BOUGHT 1 GRAIN").to_string();
         campaign.banner_timer = 1.2;
     }
     if keys.just_pressed(KeyCode::F3) && campaign.world.sell_grain_at_nearby_settlement() {
-        campaign.banner_text = "SOLD 1 GRAIN!".to_string();
+        campaign.banner_text = lang.t("ПРОДАНО: 1 ЗЕРНО!", "SOLD 1 GRAIN!").to_string();
         campaign.banner_timer = 1.2;
     }
     if keys.just_pressed(KeyCode::F4) && campaign.world.rest_at_nearby_settlement() {
-        campaign.banner_text = "HERO RESTED & HEALED".to_string();
+        campaign.banner_text = lang.t("ГЕРОЙ ОТДОХНУЛ И ИСЦЕЛИЛСЯ", "HERO RESTED & HEALED").to_string();
         campaign.banner_timer = 1.4;
     }
 
@@ -2185,23 +2268,41 @@ fn update_world_map_sim(
     for ev in campaign.world.events.clone() {
         match ev {
             WorldEvent::CaravanDelivered { settlement_name } => {
-                campaign.banner_text = format!("CARAVAN DELIVERED GOODS TO {settlement_name}");
+                campaign.banner_text = format!(
+                    "{}: {settlement_name}",
+                    lang.t("КАРАВАН ДОСТАВИЛ ТОВАРЫ В", "CARAVAN DELIVERED GOODS TO")
+                );
                 campaign.banner_timer = 1.6;
             }
             WorldEvent::StormHuntersSpawned => {
-                campaign.banner_text = "WORLD EVENT: STORM HUNTERS ARE TRACKING THE SHARD!".to_string();
+                campaign.banner_text = lang
+                    .t(
+                        "СОБЫТИЕ МИРА: ОХОТНИКИ ЗА БУРЕЙ ВЫШЛИ НА СЛЕД ОСКОЛКА!",
+                        "WORLD EVENT: STORM HUNTERS ARE TRACKING THE SHARD!",
+                    )
+                    .to_string();
                 campaign.banner_timer = 2.6;
             }
             WorldEvent::EncounterStarted { warband_name } => {
-                campaign.banner_text = format!("ENGAGED {warband_name}! ENTERING 3D BATTLE...");
+                campaign.banner_text = format!(
+                    "{}: {warband_name}!",
+                    lang.t("СТОЛКНОВЕНИЕ — НАЧАЛО 3D-БОЯ", "ENGAGED — ENTERING 3D BATTLE")
+                );
                 campaign.banner_timer = 2.0;
             }
             WorldEvent::LootFound { item_name } => {
-                campaign.banner_text = format!("LOOT FOUND: {item_name}! Press [I] / [G]");
+                campaign.banner_text = format!(
+                    "{}: {item_name}! [I]",
+                    lang.t("НАЙДЕНА ДОБЫЧА", "LOOT FOUND")
+                );
                 campaign.banner_timer = 2.8;
             }
             WorldEvent::LeveledUp { new_level } => {
-                campaign.banner_text = format!("LEVEL UP! Lv.{new_level} (+1 Skill Point — [7/8/9])");
+                campaign.banner_text = format!(
+                    "{} {new_level} (+1 {})",
+                    lang.t("НОВЫЙ УРОВЕНЬ! Ур.", "LEVEL UP! Lv."),
+                    lang.t("очко навыка — [I]", "Skill Point — [I]")
+                );
                 campaign.banner_timer = 3.0;
             }
             WorldEvent::LordSkirmish { winner_ru, loser_ru } => {
@@ -2308,20 +2409,23 @@ fn sync_world_map_visuals(
 ) {
     let p = &campaign.world.player;
     for mut tf in &mut player_q {
-        tf.translation = Vec3::new(p.pos[0], 0.0, p.pos[1]);
+        let py = world_terrain_height(p.pos[0], p.pos[1]).max(0.08);
+        tf.translation = Vec3::new(p.pos[0], py, p.pos[1]);
         tf.rotation = Quat::from_rotation_y(p.yaw);
     }
 
     let c = &campaign.world.caravan;
     for mut tf in &mut caravan_q {
-        tf.translation = Vec3::new(c.pos[0], 0.0, c.pos[1]);
+        let cy = world_terrain_height(c.pos[0], c.pos[1]).max(0.08);
+        tf.translation = Vec3::new(c.pos[0], cy, c.pos[1]);
         tf.rotation = Quat::from_rotation_y(c.yaw);
     }
 
     let w = &campaign.world.warband;
     for (mut tf, mut vis) in &mut warband_q {
         if w.alive {
-            tf.translation = Vec3::new(w.pos[0], 0.0, w.pos[1]);
+            let wy = world_terrain_height(w.pos[0], w.pos[1]).max(0.08);
+            tf.translation = Vec3::new(w.pos[0], wy, w.pos[1]);
             tf.rotation = Quat::from_rotation_y(w.yaw);
             *vis = Visibility::Inherited;
         } else {
@@ -2332,7 +2436,8 @@ fn sync_world_map_visuals(
     let sh = &campaign.world.storm_hunter;
     for (mut tf, mut vis) in &mut hunter_q {
         if sh.alive {
-            tf.translation = Vec3::new(sh.pos[0], 0.0, sh.pos[1]);
+            let shy = world_terrain_height(sh.pos[0], sh.pos[1]).max(0.08);
+            tf.translation = Vec3::new(sh.pos[0], shy, sh.pos[1]);
             tf.rotation = Quat::from_rotation_y(sh.yaw);
             *vis = Visibility::Inherited;
         } else {
@@ -2343,7 +2448,8 @@ fn sync_world_map_visuals(
     let wm = &campaign.world.world_monster;
     for (mut tf, mut vis) in &mut monster_q {
         if wm.alive {
-            tf.translation = Vec3::new(wm.pos[0], 0.0, wm.pos[1]);
+            let wmy = world_terrain_height(wm.pos[0], wm.pos[1]).max(0.08);
+            tf.translation = Vec3::new(wm.pos[0], wmy, wm.pos[1]);
             tf.rotation = Quat::from_rotation_y(wm.yaw);
             *vis = Visibility::Inherited;
         } else {
@@ -2371,7 +2477,8 @@ fn sync_ai_lords_visuals(
     for (lv, mut tf, mut vis) in &mut lord_q {
         if let Some(lord) = campaign.world.ai_lords.get(lv.index) {
             if lord.alive {
-                tf.translation = Vec3::new(lord.pos[0], 0.0, lord.pos[1]);
+                let ly = world_terrain_height(lord.pos[0], lord.pos[1]).max(0.08);
+                tf.translation = Vec3::new(lord.pos[0], ly, lord.pos[1]);
                 tf.rotation = Quat::from_rotation_y(lord.yaw);
                 *vis = Visibility::Inherited;
             } else {
@@ -2775,6 +2882,18 @@ fn spawn_dungeon_scene(
                 Transform::default(),
                 HeroBodyVisual,
             ));
+            parent.spawn((
+                Mesh3d(assets.hero_leg_mesh.clone()),
+                MeshMaterial3d(assets.normal_mat.clone()),
+                Transform::from_xyz(-0.14, 0.74, 0.0),
+                HeroLeftLeg,
+            ));
+            parent.spawn((
+                Mesh3d(assets.hero_leg_mesh.clone()),
+                MeshMaterial3d(assets.normal_mat.clone()),
+                Transform::from_xyz(0.14, 0.74, 0.0),
+                HeroRightLeg,
+            ));
             if let Some(sm) = sword_opt {
                 parent.spawn((
                     Mesh3d(sm),
@@ -3071,8 +3190,13 @@ fn step_dungeon_sim(
 
         if boss_just_died {
             sfx.play(&mut commands, &sfx.victory_fanfare, 0.70);
-            campaign.banner_text =
-                "STORM WARDEN DEFEATED! SHARD CLAIMED — Press [Enter] to Return!".to_string();
+            campaign.banner_text = campaign
+                .lang
+                .t(
+                    "СТРАЖ БУРИ ПОВЕРЖЕН! ОСКОЛОК ПОЛУЧЕН — Нажмите [Enter] для возврата!",
+                    "STORM WARDEN DEFEATED! SHARD CLAIMED — Press [Enter] to Return!",
+                )
+                .to_string();
             campaign.banner_timer = 99.0;
         }
         let strike_origin = Vec3::new(
@@ -3120,7 +3244,10 @@ fn step_dungeon_sim(
                 }
                 CombatEvent::HeroParried { .. } => {
                     sfx.play(&mut commands, &sfx.parry_ring, 0.65);
-                    campaign.banner_text = "PERFECT PARRY!".to_string();
+                    campaign.banner_text = campaign
+                        .lang
+                        .t("ИДЕАЛЬНОЕ ПАРИРОВАНИЕ!", "PERFECT PARRY!")
+                        .to_string();
                     campaign.banner_timer = 1.1;
                     spawn_sparks_vfx(
                         &mut commands,
@@ -3146,11 +3273,17 @@ fn step_dungeon_sim(
                 }
                 CombatEvent::HeroDodged => {
                     sfx.play(&mut commands, &sfx.dodge_whoosh, 0.55);
-                    campaign.banner_text = "DODGED!".to_string();
+                    campaign.banner_text = campaign.lang.t("УКЛОНЕНИЕ!", "DODGED!").to_string();
                     campaign.banner_timer = 0.8;
                 }
                 CombatEvent::HeroDefeated => {
-                    campaign.banner_text = "DEFEATED! Press [Enter] to Return to Map".to_string();
+                    campaign.banner_text = campaign
+                        .lang
+                        .t(
+                            "ПОРАЖЕНИЕ! Нажмите [Enter], чтобы вернуться на карту",
+                            "DEFEATED! Press [Enter] to Return to Map",
+                        )
+                        .to_string();
                     campaign.banner_timer = 99.0;
                 }
                 _ => {}
@@ -3465,19 +3598,19 @@ fn spawn_tactical_battle_scene(
 
     commands.spawn((
         Mesh3d(assets.battle_ground_mesh.clone()),
-        MeshMaterial3d(assets.ground_mat.clone()),
+        MeshMaterial3d(assets.cel_ground_mat.clone()),
         Transform::default(),
         BattleSceneEntity,
     ));
 
-    // Real 3D Fortress Walls, Gatehouse & Watchtowers during Siege Assaults!
+    // Real Multi-Layered 3D Siege Fortress (outer walls, gatehouse, inner keep, braziers!)
     if campaign
         .active_encounter
         .map_or(false, |e| e.siege_settlement_idx.is_some())
     {
         commands.spawn((
             Mesh3d(assets.siege_wall_mesh.clone()),
-            MeshMaterial3d(assets.stone_mat.clone()),
+            MeshMaterial3d(assets.cel_stone_mat.clone()),
             Transform::from_xyz(0.0, 0.0, 11.5),
             BattleSceneEntity,
         ));
@@ -3566,6 +3699,18 @@ fn spawn_tactical_battle_scene(
                 MeshMaterial3d(assets.normal_mat.clone()),
                 Transform::default(),
                 HeroBodyVisual,
+            ));
+            parent.spawn((
+                Mesh3d(assets.hero_leg_mesh.clone()),
+                MeshMaterial3d(assets.normal_mat.clone()),
+                Transform::from_xyz(-0.14, 0.74, 0.0),
+                HeroLeftLeg,
+            ));
+            parent.spawn((
+                Mesh3d(assets.hero_leg_mesh.clone()),
+                MeshMaterial3d(assets.normal_mat.clone()),
+                Transform::from_xyz(0.14, 0.74, 0.0),
+                HeroRightLeg,
             ));
             if let Some(sm) = sword_opt {
                 parent.spawn((
@@ -4092,7 +4237,10 @@ fn step_tactical_battle_sim(
                 }
                 CommandEvent::HeroParried => {
                     sfx.play(&mut commands, &sfx.parry_ring, 0.65);
-                    campaign.banner_text = "PERFECT PARRY!".to_string();
+                    campaign.banner_text = campaign
+                        .lang
+                        .t("ИДЕАЛЬНОЕ ПАРИРОВАНИЕ!", "PERFECT PARRY!")
+                        .to_string();
                     campaign.banner_timer = 1.0;
                     spawn_sparks_vfx(
                         &mut commands,
@@ -4106,7 +4254,10 @@ fn step_tactical_battle_sim(
                 }
                 CommandEvent::ShardPulseCast => {
                     sfx.play(&mut commands, &sfx.shard_pulse, 0.68);
-                    campaign.banner_text = "STORM SHARD PULSE!".to_string();
+                    campaign.banner_text = campaign
+                        .lang
+                        .t("ИМПУЛЬС ОСКОЛКА БУРИ!", "STORM SHARD PULSE!")
+                        .to_string();
                     campaign.banner_timer = 1.0;
                     spawn_sparks_vfx(
                         &mut commands,
@@ -4156,11 +4307,23 @@ fn step_tactical_battle_sim(
                 }
                 CommandEvent::Victory => {
                     sfx.play(&mut commands, &sfx.victory_fanfare, 0.72);
-                    campaign.banner_text = "VICTORY! Press [Enter] to Return to Global Map".to_string();
+                    campaign.banner_text = campaign
+                        .lang
+                        .t(
+                            "ПОБЕДА! Нажмите [Enter], чтобы вернуться на карту и забрать добычу",
+                            "VICTORY! Press [Enter] to Return to Global Map",
+                        )
+                        .to_string();
                     campaign.banner_timer = 99.0;
                 }
                 CommandEvent::Defeat => {
-                    campaign.banner_text = "DEFEAT! Press [Enter] to Return to Global Map".to_string();
+                    campaign.banner_text = campaign
+                        .lang
+                        .t(
+                            "ПОРАЖЕНИЕ! Нажмите [Enter], чтобы вернуться на карту",
+                            "DEFEAT! Press [Enter] to Return to Global Map",
+                        )
+                        .to_string();
                     campaign.banner_timer = 99.0;
                 }
                 _ => {}
@@ -4175,13 +4338,47 @@ fn sync_battle_hero(
     assets: Res<CampaignAssets>,
     mut hero_root: Query<&mut Transform, With<HeroRoot>>,
     mut hero_body: Query<&mut MeshMaterial3d<StandardMaterial>, With<HeroBodyVisual>>,
+    mut left_leg_q: Query<
+        &mut Transform,
+        (
+            With<HeroLeftLeg>,
+            Without<HeroRoot>,
+            Without<HeroRightLeg>,
+            Without<HeroSwordPivot>,
+            Without<HeroShieldPivot>,
+            Without<PulseRingVisual>,
+        ),
+    >,
+    mut right_leg_q: Query<
+        &mut Transform,
+        (
+            With<HeroRightLeg>,
+            Without<HeroRoot>,
+            Without<HeroLeftLeg>,
+            Without<HeroSwordPivot>,
+            Without<HeroShieldPivot>,
+            Without<PulseRingVisual>,
+        ),
+    >,
     mut sword_q: Query<
         &mut Transform,
-        (With<HeroSwordPivot>, Without<HeroRoot>, Without<HeroShieldPivot>),
+        (
+            With<HeroSwordPivot>,
+            Without<HeroRoot>,
+            Without<HeroShieldPivot>,
+            Without<HeroLeftLeg>,
+            Without<HeroRightLeg>,
+        ),
     >,
     mut shield_q: Query<
         &mut Transform,
-        (With<HeroShieldPivot>, Without<HeroRoot>, Without<HeroSwordPivot>),
+        (
+            With<HeroShieldPivot>,
+            Without<HeroRoot>,
+            Without<HeroSwordPivot>,
+            Without<HeroLeftLeg>,
+            Without<HeroRightLeg>,
+        ),
     >,
     mut pulse_q: Query<
         (&mut Transform, &mut Visibility),
@@ -4190,6 +4387,8 @@ fn sync_battle_hero(
             Without<HeroRoot>,
             Without<HeroSwordPivot>,
             Without<HeroShieldPivot>,
+            Without<HeroLeftLeg>,
+            Without<HeroRightLeg>,
         ),
     >,
 ) {
@@ -4199,6 +4398,19 @@ fn sync_battle_hero(
     let h = &battle.hero;
     let t = time.elapsed_secs();
     let speed = h.vel[0].hypot(h.vel[1]);
+
+    // Articulated alternating leg stride!
+    let leg_angle = if h.action != ActionKind::Dead && speed > 0.35 {
+        (t * 11.5).sin() * 0.68
+    } else {
+        0.0
+    };
+    for mut tf in &mut left_leg_q {
+        tf.rotation = Quat::from_rotation_x(leg_angle);
+    }
+    for mut tf in &mut right_leg_q {
+        tf.rotation = Quat::from_rotation_x(-leg_angle);
+    }
 
     for mut tf in &mut hero_root {
         let (bob_y, stride_roll, charge_lean) = if h.action == ActionKind::Dead {

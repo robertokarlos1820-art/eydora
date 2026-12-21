@@ -256,6 +256,7 @@ pub struct CommandBattleSim {
     pub hero_pulse_cd: f32,
     pub ally_dmg_mult: f32,
     pub ally_spd_mult: f32,
+    pub has_siege_walls: bool,
     pub battle_over: bool,
     pub victory: bool,
     pub events: Vec<CommandEvent>,
@@ -364,6 +365,7 @@ impl CommandBattleSim {
             hero_pulse_cd: 4.0,
             ally_dmg_mult: 1.0,
             ally_spd_mult: 1.0,
+            has_siege_walls: false,
             battle_over: false,
             victory: false,
             events: Vec::new(),
@@ -441,8 +443,10 @@ impl CommandBattleSim {
         }
     }
 
-    /// Places enemy ranged defenders atop the 3D stone battlements during Fortress/City Sieges!
+    /// Places enemy ranged defenders atop the 3D stone battlements during Fortress/City Sieges
+    /// and enables solid collision on the left/right curtain walls (forcing combat through the gate!).
     pub fn setup_siege_wall_archers(&mut self) {
+        self.has_siege_walls = true;
         let posts: [f32; 6] = [-15.0, -10.5, -7.2, 7.2, 10.5, 15.0];
         let mut p_idx = 0usize;
         for u in &mut self.units {
@@ -756,9 +760,28 @@ impl CommandBattleSim {
             hero.vel[1] *= (1.0 - 8.0 * dt).max(0.0);
         }
 
+        let prev = hero.pos;
         hero.pos[0] += hero.vel[0] * dt;
         hero.pos[1] += hero.vel[1] * dt;
         clamp_to_field(&mut hero.pos);
+        // Solid collision with 3D Siege Fortress Walls (must fight through central gatehouse!)
+        if self.has_siege_walls && hero.pos[0].abs() > 4.0 && (9.7..=13.3).contains(&hero.pos[1]) {
+            hero.pos = prev;
+        }
+        // Solid collision with the 6 perimeter ruined columns
+        for &(cx, cz) in &[
+            (-16.0_f32, -14.0_f32),
+            (16.0, -14.0),
+            (-18.0, 12.0),
+            (18.0, 12.0),
+            (-12.0, 17.0),
+            (12.0, 17.0),
+        ] {
+            if (hero.pos[0] - cx).hypot(hero.pos[1] - cz) < 1.35 {
+                hero.pos = prev;
+                break;
+            }
+        }
     }
 
     fn trigger_shard_pulse(&mut self) {
@@ -971,9 +994,16 @@ impl CommandBattleSim {
             if unit.on_siege_wall {
                 unit.vel = [0.0, 0.0];
             } else {
+                let prev = unit.pos;
                 unit.pos[0] += unit.vel[0] * dt;
                 unit.pos[1] += unit.vel[1] * dt;
                 clamp_to_field(&mut unit.pos);
+                if self.has_siege_walls
+                    && unit.pos[0].abs() > 4.2
+                    && (9.8..=13.2).contains(&unit.pos[1])
+                {
+                    unit.pos = prev;
+                }
             }
         }
 

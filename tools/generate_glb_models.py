@@ -398,6 +398,69 @@ def build_medieval_village(out_path):
     m.write_glb(out_path)
 
 
+def build_dominion_knight(out_path):
+    m = MeshBuilder()
+    blacksteel = [0.22, 0.20, 0.24, 1.0]
+    iron = [0.34, 0.32, 0.36, 1.0]
+    crimson = [0.84, 0.16, 0.14, 1.0]
+    ember = [1.0, 0.42, 0.12, 1.0]
+
+    # Heavy greaves
+    m.add_cylinder((-0.15, 0.36, 0.0), 0.12, 0.14, 0.72, 6, blacksteel)
+    m.add_cylinder((0.15, 0.36, 0.0), 0.12, 0.14, 0.72, 6, blacksteel)
+    # Dark surcoat & spiked cuirass
+    m.add_cylinder((0.0, 0.82, 0.0), 0.32, 0.25, 0.38, 8, crimson)
+    m.add_cylinder((0.0, 1.20, 0.0), 0.25, 0.33, 0.54, 8, blacksteel)
+    # Spiked crimson pauldrons
+    m.add_cone((-0.38, 1.44, 0.0), 0.17, 0.36, 6, crimson)
+    m.add_cone((0.38, 1.44, 0.0), 0.17, 0.36, 6, crimson)
+    # Horned dread helm + glowing visor slit
+    m.add_cylinder((0.0, 1.64, 0.0), 0.19, 0.17, 0.32, 8, blacksteel)
+    m.add_cone((-0.18, 1.88, 0.0), 0.06, 0.34, 5, iron)
+    m.add_cone((0.18, 1.88, 0.0), 0.06, 0.34, 5, iron)
+    m.add_box((0.0, 1.64, 0.17), (0.20, 0.05, 0.05), ember)
+    # Tower shield & heavy iron cleaver
+    m.add_box((-0.40, 1.06, 0.22), (0.11, 0.86, 0.54), blacksteel)
+    m.add_box((-0.46, 1.06, 0.22), (0.04, 0.56, 0.22), crimson)
+    m.add_box((0.40, 1.08, 0.46), (0.12, 0.08, 1.04), iron)
+    m.write_glb(out_path)
+
+
+def build_dominion_raider(out_path):
+    m = MeshBuilder()
+    dark = [0.24, 0.18, 0.16, 1.0]
+    bronze = [0.62, 0.34, 0.16, 1.0]
+    crimson = [0.76, 0.16, 0.14, 1.0]
+    steel = [0.56, 0.56, 0.60, 1.0]
+
+    m.add_cylinder((-0.13, 0.35, 0.0), 0.10, 0.11, 0.70, 6, dark)
+    m.add_cylinder((0.13, 0.35, 0.0), 0.10, 0.11, 0.70, 6, dark)
+    m.add_cylinder((0.0, 1.04, 0.0), 0.26, 0.28, 0.68, 7, bronze)
+    m.add_box((0.0, 1.02, 0.16), (0.14, 0.56, 0.06), crimson)
+    m.add_cylinder((0.0, 1.54, 0.0), 0.17, 0.14, 0.28, 7, dark)
+    m.add_cone((0.0, 1.76, 0.0), 0.16, 0.22, 6, crimson)
+    # Long war spear / halberd
+    m.add_cylinder((0.36, 1.25, 0.30), 0.04, 0.04, 1.95, 6, dark)
+    m.add_cone((0.36, 2.34, 0.30), 0.10, 0.34, 5, steel)
+    m.write_glb(out_path)
+
+
+def build_dominion_archer(out_path):
+    m = MeshBuilder()
+    cloak = [0.26, 0.14, 0.16, 1.0]
+    iron = [0.36, 0.34, 0.38, 1.0]
+    wood = [0.36, 0.22, 0.14, 1.0]
+
+    m.add_cylinder((-0.12, 0.35, 0.0), 0.09, 0.10, 0.70, 6, iron)
+    m.add_cylinder((0.12, 0.35, 0.0), 0.09, 0.10, 0.70, 6, iron)
+    m.add_cylinder((0.0, 1.02, 0.0), 0.25, 0.23, 0.68, 7, cloak)
+    m.add_cone((0.0, 1.64, -0.02), 0.22, 0.38, 7, cloak)
+    # Heavy iron crossbow
+    m.add_box((0.26, 1.08, 0.38), (0.10, 0.10, 0.62), wood)
+    m.add_box((0.26, 1.08, 0.62), (0.68, 0.06, 0.08), iron)
+    m.write_glb(out_path)
+
+
 if __name__ == "__main__":
     base = os.path.join("crates", "presentation", "assets", "models")
     build_solis_castle(os.path.join(base, "solis_castle.glb"))
@@ -408,3 +471,6 @@ if __name__ == "__main__":
     build_solis_archer(os.path.join(base, "solis_archer.glb"))
     build_storm_mage(os.path.join(base, "storm_mage.glb"))
     build_medieval_village(os.path.join(base, "medieval_village.glb"))
+    build_dominion_knight(os.path.join(base, "dominion_knight.glb"))
+    build_dominion_raider(os.path.join(base, "dominion_raider.glb"))
+    build_dominion_archer(os.path.join(base, "dominion_archer.glb"))

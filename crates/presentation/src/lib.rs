@@ -6,6 +6,7 @@ pub mod glb_loader;
 pub mod i18n;
 pub mod icons;
 pub mod sfx;
+pub mod stylized_shader;
 pub mod textures;
 pub mod ui_panels;
 pub mod visuals;

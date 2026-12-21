@@ -18,8 +18,92 @@ use crate::{
     troops::{ArmyRoster, TroopType},
 };
 
-pub const WORLD_HALF_X: f32 = 34.0;
-pub const WORLD_HALF_Z: f32 = 22.0;
+pub const WORLD_HALF_X: f32 = 76.0;
+pub const WORLD_HALF_Z: f32 = 52.0;
+
+/// Winding X-coordinate of the Great Divide River at world Z.
+pub fn world_river_x(z: f32) -> f32 {
+    3.5 + (z * 0.065).sin() * 5.2 + (z * 0.14).cos() * 1.6
+}
+
+/// Three stone bridges crossing the Great Divide River (north, central, south).
+pub const WORLD_BRIDGE_ZS: [f32; 3] = [26.0, 6.0, -22.0];
+
+/// Returns true if `(x, z)` is on one of the 3 stone bridges across the river.
+pub fn is_on_bridge(x: f32, z: f32) -> bool {
+    for bz in WORLD_BRIDGE_ZS {
+        let bx = world_river_x(bz);
+        if (x - bx).abs() <= 4.4 && (z - bz).abs() <= 2.4 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Shared deterministic 3D heightfield for the Exile Lands continent.
+/// Used identically by both simulation (collision/movement) and rendering (terrain & 3D placement).
+pub fn world_terrain_height(x: f32, z: f32) -> f32 {
+    let river_x = world_river_x(z);
+    let d_river = (x - river_x).abs();
+    let d_lake = (x + 22.0).hypot(z - 33.0);
+
+    // Organic rolling hills + secondary ridges
+    let mut h = 0.45
+        + (x * 0.075).sin() * (z * 0.085).cos() * 1.35
+        + (x * 0.16 + z * 0.12).sin() * 0.55
+        + (x * 0.038 - z * 0.042).cos() * 0.75;
+    h = h.max(0.15);
+
+    // Eastern Iron Dominion volcanic highland plateau
+    if x > river_x + 4.0 {
+        let east_t = ((x - (river_x + 4.0)) / 24.0).clamp(0.0, 1.0);
+        h += east_t * 1.65;
+    }
+
+    // Impassable alpine mountain ranges around continent borders
+    let edge_x = (x.abs() - (WORLD_HALF_X - 9.0)).max(0.0) / 14.0;
+    let edge_z = (z.abs() - (WORLD_HALF_Z - 8.0)).max(0.0) / 12.0;
+    let edge = edge_x.max(edge_z);
+    if edge > 0.0 {
+        let ridge = 0.65 + 0.35 * ((x * 0.18).sin() * (z * 0.21).cos());
+        h += edge * edge * 11.5 * ridge;
+    }
+
+    // Smoothly terrace settlement basins so castles & villages sit cleanly on the earth
+    const SETTLEMENT_POS: [[f32; 2]; 11] = [
+        [-42.0, -11.0],
+        [-18.0, -27.0],
+        [48.0, 22.0],
+        [-52.0, 25.0],
+        [-29.0, 7.0],
+        [-46.0, -35.0],
+        [-7.0, -10.0],
+        [27.0, 34.0],
+        [43.0, -14.0],
+        [-10.0, 13.0],
+        [24.0, 5.0],
+    ];
+    for s in SETTLEMENT_POS {
+        let ds = (x - s[0]).hypot(z - s[1]);
+        if ds < 7.5 {
+            let blend = (ds / 7.5).clamp(0.0, 1.0);
+            let target = if s[0] > 8.0 { 1.4 } else { 0.4 };
+            h = target + (h - target) * (blend * blend);
+        }
+    }
+
+    // Carve deep Great Divide River gorge & Sunken Lake basin
+    if d_river < 4.8 {
+        let t = 1.0 - (d_river / 4.8);
+        h = h * (1.0 - t) - 1.35 * t * t;
+    }
+    if d_lake < 8.5 {
+        let t = 1.0 - (d_lake / 8.5);
+        h = h * (1.0 - t) - 1.15 * t * t;
+    }
+
+    h
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HeroOrigin {
@@ -227,7 +311,7 @@ impl WorldMapSim {
                 name: "Solhaven".to_string(),
                 kind: SettlementKind::City,
                 owner: StateId::KingdomOfSolis,
-                pos: [-18.0, -5.0],
+                pos: [-42.0, -11.0],
                 prosperity: 70.0,
                 grain_price: 26,
                 recruit_cost: 45,
@@ -238,7 +322,7 @@ impl WorldMapSim {
                 name: "Oakhaven".to_string(),
                 kind: SettlementKind::Village,
                 owner: StateId::KingdomOfSolis,
-                pos: [-7.5, -12.0],
+                pos: [-18.0, -27.0],
                 prosperity: 55.0,
                 grain_price: 12,
                 recruit_cost: 35,
@@ -249,7 +333,7 @@ impl WorldMapSim {
                 name: "Ironhold".to_string(),
                 kind: SettlementKind::City,
                 owner: StateId::IronDominion,
-                pos: [22.0, 10.0],
+                pos: [48.0, 22.0],
                 prosperity: 75.0,
                 grain_price: 30,
                 recruit_cost: 50,
@@ -260,7 +344,7 @@ impl WorldMapSim {
                 name: "Aurenport".to_string(),
                 kind: SettlementKind::City,
                 owner: StateId::KingdomOfSolis,
-                pos: [-23.0, 11.0],
+                pos: [-52.0, 25.0],
                 prosperity: 66.0,
                 grain_price: 24,
                 recruit_cost: 42,
@@ -271,7 +355,7 @@ impl WorldMapSim {
                 name: "Honeyford".to_string(),
                 kind: SettlementKind::Village,
                 owner: StateId::KingdomOfSolis,
-                pos: [-13.0, 3.0],
+                pos: [-29.0, 7.0],
                 prosperity: 52.0,
                 grain_price: 13,
                 recruit_cost: 34,
@@ -281,7 +365,7 @@ impl WorldMapSim {
                 name: "Fishbend".to_string(),
                 kind: SettlementKind::Village,
                 owner: StateId::KingdomOfSolis,
-                pos: [-19.0, -16.0],
+                pos: [-46.0, -35.0],
                 prosperity: 50.0,
                 grain_price: 14,
                 recruit_cost: 34,
@@ -291,7 +375,7 @@ impl WorldMapSim {
                 name: "Stonecreek".to_string(),
                 kind: SettlementKind::Village,
                 owner: StateId::KingdomOfSolis,
-                pos: [-3.0, -4.0],
+                pos: [-7.0, -10.0],
                 prosperity: 48.0,
                 grain_price: 15,
                 recruit_cost: 36,
@@ -301,7 +385,7 @@ impl WorldMapSim {
                 name: "Ashfield".to_string(),
                 kind: SettlementKind::Village,
                 owner: StateId::IronDominion,
-                pos: [12.0, 15.0],
+                pos: [27.0, 34.0],
                 prosperity: 46.0,
                 grain_price: 16,
                 recruit_cost: 38,
@@ -311,7 +395,7 @@ impl WorldMapSim {
                 name: "Rustvale".to_string(),
                 kind: SettlementKind::Village,
                 owner: StateId::IronDominion,
-                pos: [19.0, -6.0],
+                pos: [43.0, -14.0],
                 prosperity: 49.0,
                 grain_price: 16,
                 recruit_cost: 38,
@@ -322,7 +406,7 @@ impl WorldMapSim {
                 name: "Dawn Fort".to_string(),
                 kind: SettlementKind::Fortress,
                 owner: StateId::KingdomOfSolis,
-                pos: [-4.0, 6.0],
+                pos: [-10.0, 13.0],
                 prosperity: 60.0,
                 grain_price: 28,
                 recruit_cost: 40,
@@ -332,7 +416,7 @@ impl WorldMapSim {
                 name: "Ashen Keep".to_string(),
                 kind: SettlementKind::Fortress,
                 owner: StateId::IronDominion,
-                pos: [11.0, 2.0],
+                pos: [24.0, 5.0],
                 prosperity: 62.0,
                 grain_price: 29,
                 recruit_cost: 44,
@@ -342,10 +426,10 @@ impl WorldMapSim {
         let caravan = Caravan {
             id: EntityId(20),
             owner: StateId::KingdomOfSolis,
-            pos: [-15.0, -6.5],
+            pos: [-34.0, -15.0],
             yaw: 0.0,
             route_index: 1,
-            speed: 3.3,
+            speed: 5.5,
             deliveries_completed: 0,
         };
 
@@ -353,11 +437,11 @@ impl WorldMapSim {
             id: EntityId(30),
             name: "Iron Vanguard".to_string(),
             owner: StateId::IronDominion,
-            pos: [12.0, 5.0],
+            pos: [28.0, 12.0],
             yaw: std::f32::consts::PI,
             vanguard: 6,
             skirmishers: 6,
-            speed: 3.4,
+            speed: 5.6,
             alive: true,
             respawn_timer: 0.0,
             patrol_target_idx: 0,
@@ -367,11 +451,11 @@ impl WorldMapSim {
             id: EntityId(31),
             name: "Storm Hunters".to_string(),
             owner: StateId::IronDominion,
-            pos: [18.0, -9.0],
+            pos: [40.0, -20.0],
             yaw: std::f32::consts::PI,
             vanguard: 5,
             skirmishers: 7,
-            speed: 4.1,
+            speed: 6.4,
             alive: false,
             respawn_timer: 0.0,
             patrol_target_idx: 0,
@@ -382,11 +466,11 @@ impl WorldMapSim {
             id: EntityId(32),
             name: "Stone Colossus".to_string(),
             owner: StateId::IronDominion,
-            pos: [4.0, -11.0],
+            pos: [12.0, -24.0],
             yaw: 0.0,
             vanguard: 8,
             skirmishers: 6,
-            speed: 2.1,
+            speed: 3.4,
             alive: true,
             respawn_timer: 0.0,
             patrol_target_idx: 0,
@@ -398,9 +482,9 @@ impl WorldMapSim {
         cargo[TradeGood::Grain.index()] = 4;
         let roster = ArmyRoster::starting_player_army();
         let player = PlayerParty {
-            pos: [-14.0, -5.5],
+            pos: [-36.0, -11.0],
             yaw: 0.0,
-            speed: 5.8,
+            speed: 10.2,
             gold: 260,
             grain: 4,
             cargo,
@@ -419,8 +503,8 @@ impl WorldMapSim {
             paused: false,
             time_scale: 1.0,
             settlements,
-            sanctum_pos: [-10.0, 14.5],
-            ashen_forge_pos: [18.0, -15.0],
+            sanctum_pos: [-22.0, 33.0],
+            ashen_forge_pos: [42.0, -34.0],
             shard: DivineShard::storm_shard(),
             flame_shard_claimed: false,
             earth_shard_claimed: false,
@@ -437,9 +521,9 @@ impl WorldMapSim {
                     name_ru: "Лорд Кассиан (Солис)".to_string(),
                     name_en: "Lord Cassian (Solis)".to_string(),
                     faction: StateId::KingdomOfSolis,
-                    pos: [-14.0, 4.0],
+                    pos: [-32.0, 9.0],
                     yaw: 1.5,
-                    speed: 2.3,
+                    speed: 4.4,
                     troops: 15,
                     target_settlement_idx: 10, // Ashen Keep
                     alive: true,
@@ -450,9 +534,9 @@ impl WorldMapSim {
                     name_ru: "Полководец Ворг (Доминион)".to_string(),
                     name_en: "Warlord Vorg (Dominion)".to_string(),
                     faction: StateId::IronDominion,
-                    pos: [17.0, 6.0],
+                    pos: [38.0, 14.0],
                     yaw: -1.5,
-                    speed: 2.2,
+                    speed: 4.2,
                     troops: 14,
                     target_settlement_idx: 9, // Dawn Fort
                     alive: true,
@@ -885,10 +969,35 @@ impl WorldMapSim {
         true
     }
 
+    /// Solid world-map collision: blocks walking into deep river water (outside bridges),
+    /// steep alpine mountains, or clipping through castle/city keeps!
+    pub fn is_blocked_world_pos(&self, x: f32, z: f32) -> bool {
+        if x.abs() > WORLD_HALF_X - 2.0 || z.abs() > WORLD_HALF_Z - 2.0 {
+            return true;
+        }
+        let h = world_terrain_height(x, z);
+        if h < -0.22 && !is_on_bridge(x, z) {
+            return true;
+        }
+        if h > 5.0 {
+            return true;
+        }
+        for s in &self.settlements {
+            let keep_r = match s.kind {
+                SettlementKind::City | SettlementKind::Fortress => 2.6,
+                SettlementKind::Village => 1.7,
+            };
+            if (x - s.pos[0]).hypot(z - s.pos[1]) < keep_r {
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn nearby_any_settlement(&self) -> Option<usize> {
         self.settlements.iter().enumerate().find_map(|(idx, s)| {
             let dist = (s.pos[0] - self.player.pos[0]).hypot(s.pos[1] - self.player.pos[1]);
-            (dist <= 5.2).then_some(idx)
+            (dist <= 6.5).then_some(idx)
         })
     }
 
@@ -1067,15 +1176,22 @@ impl WorldMapSim {
             }
         }
 
-        // 1. Player party movement
+        // 1. Player party movement with solid collision (sliding along rivers, mountains, castles!)
         let len = move_x.hypot(move_z);
         if len > 0.001 {
             let nx = move_x / len;
             let nz = move_z / len;
-            self.player.pos[0] += nx * self.player.speed * sim_dt;
-            self.player.pos[1] += nz * self.player.speed * sim_dt;
-            self.player.pos[0] = self.player.pos[0].clamp(-WORLD_HALF_X, WORLD_HALF_X);
-            self.player.pos[1] = self.player.pos[1].clamp(-WORLD_HALF_Z, WORLD_HALF_Z);
+            let step_x = nx * self.player.speed * sim_dt;
+            let step_z = nz * self.player.speed * sim_dt;
+            let cand_x = (self.player.pos[0] + step_x).clamp(-WORLD_HALF_X, WORLD_HALF_X);
+            let cand_z = (self.player.pos[1] + step_z).clamp(-WORLD_HALF_Z, WORLD_HALF_Z);
+            if !self.is_blocked_world_pos(cand_x, cand_z) {
+                self.player.pos = [cand_x, cand_z];
+            } else if !self.is_blocked_world_pos(cand_x, self.player.pos[1]) {
+                self.player.pos[0] = cand_x;
+            } else if !self.is_blocked_world_pos(self.player.pos[0], cand_z) {
+                self.player.pos[1] = cand_z;
+            }
             self.player.yaw = nx.atan2(nz);
         }
 
@@ -1212,7 +1328,7 @@ impl WorldMapSim {
                 });
                 return;
             }
-            let monster_pts: [[f32; 2]; 3] = [[4.0, -11.0], [5.5, 4.0], [-1.0, -7.0]];
+            let monster_pts: [[f32; 2]; 3] = [[12.0, -24.0], [15.0, 9.0], [-4.0, -16.0]];
             let pt = monster_pts[self.world_monster.patrol_target_idx % monster_pts.len()];
             if (pt[0] - self.world_monster.pos[0]).hypot(pt[1] - self.world_monster.pos[1]) <= 1.2 {
                 self.world_monster.patrol_target_idx =
@@ -1492,5 +1608,19 @@ mod tests {
         let start_pos = world.ai_lords[0].pos;
         world.step(1.0, 0.0, 0.0);
         assert_ne!(world.ai_lords[0].pos, start_pos);
+    }
+
+    #[test]
+    fn world_collision_blocks_river_and_castle_keep_but_allows_bridge() {
+        let world = WorldMapSim::new();
+        // Deep river away from bridges is blocked
+        let rx = world_river_x(-5.0);
+        assert!(world.is_blocked_world_pos(rx, -5.0));
+        // Stone bridge over the river is passable!
+        let bx = world_river_x(WORLD_BRIDGE_ZS[1]);
+        assert!(!world.is_blocked_world_pos(bx, WORLD_BRIDGE_ZS[1]));
+        // Inside Solhaven castle keep is blocked
+        let sol = world.settlements[0].pos;
+        assert!(world.is_blocked_world_pos(sol[0], sol[1]));
     }
 }
