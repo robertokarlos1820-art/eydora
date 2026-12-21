@@ -4,6 +4,7 @@ pub mod combat_arena;
 pub mod command_battle;
 pub mod glb_loader;
 pub mod i18n;
+pub mod icons;
 pub mod sfx;
 pub mod textures;
 pub mod ui_panels;

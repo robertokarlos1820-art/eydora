@@ -37,8 +37,9 @@ use crate::{
     build_merged_box_mesh,
     glb_loader::load_embedded_glb,
     i18n::{class_title, climate_label, item_name, shard_location_label, Language},
+    icons::UiIcons,
     sfx::{AmbienceAudio, SfxAssets},
-    textures::build_painted_ground_texture,
+    textures::{build_painted_ground_texture, build_stone_steel_texture},
     ui_panels::{
         load_embedded_cyrillic_font, spawn_army_modal, spawn_diplomacy_modal,
         spawn_inventory_modal, spawn_loot_modal, spawn_market_quests_modal, spawn_settings_modal,
@@ -47,7 +48,8 @@ use crate::{
     visuals::{
         build_battle_ground_mesh, build_hero_body_mesh, build_hero_shield_mesh,
         build_hero_sword_mesh, build_pine_tree_mesh, build_ruined_column_mesh,
-        build_shadow_disc_mesh, build_slash_arc_mesh, build_spark_mesh, build_world_ground_mesh,
+        build_shadow_disc_mesh, build_siege_wall_mesh, build_slash_arc_mesh, build_spark_mesh,
+        build_world_ground_mesh,
     },
 };
 
@@ -98,6 +100,7 @@ struct CampaignAssets {
     // Shared materials (unlit vertex colors -> 60-100 FPS on Intel UHD 610)
     normal_mat: Handle<StandardMaterial>,
     ground_mat: Handle<StandardMaterial>,
+    stone_mat: Handle<StandardMaterial>,
     shadow_mat: Handle<StandardMaterial>,
     hit_flash_mat: Handle<StandardMaterial>,
     telegraph_mat: Handle<StandardMaterial>,
@@ -113,6 +116,7 @@ struct CampaignAssets {
     spark_mesh: Handle<Mesh>,
     shadow_disc_mesh: Handle<Mesh>,
     ruined_column_mesh: Handle<Mesh>,
+    siege_wall_mesh: Handle<Mesh>,
     // World map miniatures
     world_ground_mesh: Handle<Mesh>,
     solis_city_mesh: Handle<Mesh>,
@@ -415,6 +419,7 @@ fn setup_shared_camera_and_assets(
 ) {
     let font_handle = load_embedded_cyrillic_font(&mut fonts);
     commands.insert_resource(UiFont(font_handle));
+    commands.insert_resource(UiIcons::build(&mut images));
     commands.insert_resource(SfxAssets::build(&mut audio_assets));
     // Persistent Low-End First camera with Warband/Titan-Quest distance horizon fog!
     commands.spawn((
@@ -437,6 +442,13 @@ fn setup_shared_camera_and_assets(
     let ground_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         base_color_texture: Some(ground_tex),
+        unlit: true,
+        ..default()
+    });
+    let stone_tex = images.add(build_stone_steel_texture());
+    let stone_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: Some(stone_tex),
         unlit: true,
         ..default()
     });
@@ -501,6 +513,7 @@ fn setup_shared_camera_and_assets(
     let spark_mesh = meshes.add(build_spark_mesh());
     let shadow_disc_mesh = meshes.add(build_shadow_disc_mesh(0.65));
     let ruined_column_mesh = meshes.add(build_ruined_column_mesh());
+    let siege_wall_mesh = meshes.add(build_siege_wall_mesh());
 
     // World map terrain (hills, winding Great Divide river, Sunken Lake, bridges, trade roads)
     let world_ground_mesh = meshes.add(build_world_ground_mesh(WORLD_HALF_X, WORLD_HALF_Z));
@@ -742,6 +755,7 @@ fn setup_shared_camera_and_assets(
     commands.insert_resource(CampaignAssets {
         normal_mat,
         ground_mat,
+        stone_mat,
         shadow_mat,
         hit_flash_mat,
         telegraph_mat,
@@ -757,6 +771,7 @@ fn setup_shared_camera_and_assets(
         spark_mesh,
         shadow_disc_mesh,
         ruined_column_mesh,
+        siege_wall_mesh,
         world_ground_mesh,
         solis_city_mesh,
         solis_village_mesh,
@@ -1559,6 +1574,7 @@ fn rebuild_modal_ui_if_dirty(
     mut campaign: ResMut<CampaignState>,
     diagnostics: Res<DiagnosticsStore>,
     sfx: Res<SfxAssets>,
+    icons: Res<UiIcons>,
     ui_font: Res<UiFont>,
     existing_modals: Query<Entity, With<ModalRoot>>,
 ) {
@@ -1572,9 +1588,9 @@ fn rebuild_modal_ui_if_dirty(
     }
 
     if !campaign.world.pending_loot.is_empty() {
-        spawn_loot_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
+        spawn_loot_modal(&mut commands, &ui_font.0, &icons, campaign.lang, &campaign.world);
     } else if campaign.show_character_panel {
-        spawn_inventory_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
+        spawn_inventory_modal(&mut commands, &ui_font.0, &icons, campaign.lang, &campaign.world);
     } else if campaign.show_market_panel {
         spawn_market_quests_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
     } else if campaign.show_army_panel {
@@ -3136,6 +3152,19 @@ fn spawn_tactical_battle_scene(
         BattleSceneEntity,
     ));
 
+    // Real 3D Fortress Walls, Gatehouse & Watchtowers during Siege Assaults!
+    if campaign
+        .active_encounter
+        .map_or(false, |e| e.siege_settlement_idx.is_some())
+    {
+        commands.spawn((
+            Mesh3d(assets.siege_wall_mesh.clone()),
+            MeshMaterial3d(assets.stone_mat.clone()),
+            Transform::from_xyz(0.0, 0.0, 11.5),
+            BattleSceneEntity,
+        ));
+    }
+
     // Classical Titan Quest ruined limestone columns & Warband trees framing the battlefield
     for (cx, cz) in [
         (-16.0, -14.0),
@@ -3793,6 +3822,7 @@ fn step_tactical_battle_sim(
 }
 
 fn sync_battle_hero(
+    time: Res<Time>,
     campaign: Res<CampaignState>,
     assets: Res<CampaignAssets>,
     mut hero_root: Query<&mut Transform, With<HeroRoot>>,
@@ -3819,15 +3849,25 @@ fn sync_battle_hero(
         return;
     };
     let h = &battle.hero;
+    let t = time.elapsed_secs();
+    let speed = h.vel[0].hypot(h.vel[1]);
 
     for mut tf in &mut hero_root {
-        tf.translation = Vec3::new(h.pos[0], if h.action == ActionKind::Dead { 0.25 } else { 0.0 }, h.pos[1]);
+        let (bob_y, stride_roll, charge_lean) = if h.action == ActionKind::Dead {
+            (0.25, 0.0, 0.0)
+        } else if speed > 0.35 {
+            let phase = t * 11.5;
+            (phase.sin().abs() * 0.13, phase.sin() * 0.08, 0.07)
+        } else {
+            ((t * 2.6).sin() * 0.025, 0.0, 0.0)
+        };
+        tf.translation = Vec3::new(h.pos[0], bob_y, h.pos[1]);
         let base_rot = Quat::from_rotation_y(h.yaw);
         let extra_rot = match h.action {
             ActionKind::Dead => Quat::from_rotation_x(-1.45),
-            ActionKind::Dodge => Quat::from_rotation_x(0.42),
+            ActionKind::Dodge => Quat::from_rotation_x(0.45),
             ActionKind::AbilityCast => Quat::from_rotation_y(h.action_progress() * 1.5),
-            _ => Quat::IDENTITY,
+            _ => Quat::from_euler(EulerRot::YXZ, 0.0, charge_lean, stride_roll),
         };
         tf.rotation = base_rot * extra_rot;
     }
@@ -3876,6 +3916,7 @@ fn sync_battle_hero(
 }
 
 fn sync_battle_units_and_banners(
+    time: Res<Time>,
     campaign: Res<CampaignState>,
     assets: Res<CampaignAssets>,
     mut units_q: Query<(&UnitVisual, &mut Transform, &mut MeshMaterial3d<StandardMaterial>)>,
@@ -3884,18 +3925,38 @@ fn sync_battle_units_and_banners(
     let Some(battle) = campaign.battle.as_ref() else {
         return;
     };
+    let t = time.elapsed_secs();
 
     for (uv, mut tf, mut mat) in &mut units_q {
         if let Some(u) = battle.units.get(uv.index) {
             let sq = &battle.squads[u.squad_id];
-            tf.translation = Vec3::new(u.pos[0], if u.alive { 0.0 } else { 0.22 }, u.pos[1]);
+            let speed = u.vel[0].hypot(u.vel[1]);
+            let phase_offset = uv.index as f32 * 0.93;
+            let (bob_y, sway_z, lean_x) = if !u.alive {
+                (0.22, 0.0, 0.0)
+            } else if u.is_colossus_boss {
+                let ph = t * 5.2 + phase_offset;
+                if speed > 0.2 {
+                    (ph.sin().abs() * 0.24, ph.sin() * 0.06, 0.06)
+                } else {
+                    ((t * 2.0).sin() * 0.05, 0.0, 0.0)
+                }
+            } else if speed > 0.25 {
+                let ph = t * 10.5 + phase_offset;
+                (ph.sin().abs() * 0.13, ph.sin() * 0.09, 0.08)
+            } else {
+                ((t * 2.4 + phase_offset).sin() * 0.02, 0.0, 0.0)
+            };
+
+            tf.translation = Vec3::new(u.pos[0], bob_y, u.pos[1]);
             let base = Quat::from_rotation_y(u.yaw);
             let extra = if !u.alive {
                 Quat::from_rotation_x(-1.48)
             } else if u.attack_anim_timer > 0.0 {
-                Quat::from_rotation_x(0.28)
+                let swing = (u.attack_anim_timer / 0.28).clamp(0.0, 1.0);
+                Quat::from_euler(EulerRot::YXZ, 0.38 * swing, 0.30 * swing, sway_z)
             } else {
-                Quat::IDENTITY
+                Quat::from_euler(EulerRot::YXZ, 0.0, lean_x, sway_z)
             };
             tf.rotation = base * extra;
 

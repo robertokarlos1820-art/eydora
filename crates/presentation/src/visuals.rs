@@ -497,6 +497,44 @@ pub fn build_ruined_column_mesh() -> Mesh {
     ])
 }
 
+/// Towering 3D Siege Fortress Wall, Flanking Watchtowers, Battlements & Breached Gatehouse
+/// spawned along the northern defense line during Fortress/City Siege battles! (1 draw call!)
+pub fn build_siege_wall_mesh() -> Mesh {
+    let stone = [0.46, 0.44, 0.42, 1.0];
+    let dark_stone = [0.32, 0.30, 0.30, 1.0];
+    let banner = [0.82, 0.16, 0.16, 1.0];
+    let wood = [0.36, 0.22, 0.12, 1.0];
+
+    let mut parts = vec![
+        // Left & right main curtain walls leaving a wide breached gate in the center
+        (Vec3::new(-11.5, 2.2, 0.0), Vec3::new(15.0, 4.4, 2.4), stone),
+        (Vec3::new(11.5, 2.2, 0.0), Vec3::new(15.0, 4.4, 2.4), stone),
+        // Gatehouse archway lintel overhead (tall enough for heroes & cavalry to storm through!)
+        (Vec3::new(0.0, 4.2, 0.0), Vec3::new(8.2, 1.4, 2.8), dark_stone),
+        // Splintered gate doors pushed inward
+        (Vec3::new(-3.6, 1.6, 1.2), Vec3::new(0.45, 3.2, 2.2), wood),
+        (Vec3::new(3.6, 1.6, 1.2), Vec3::new(0.45, 3.2, 2.2), wood),
+        // Two inner gatehouse flanking towers
+        (Vec3::new(-4.8, 3.4, -0.2), Vec3::new(2.8, 6.8, 3.2), dark_stone),
+        (Vec3::new(4.8, 3.4, -0.2), Vec3::new(2.8, 6.8, 3.2), dark_stone),
+        // Two outer corner bastion towers
+        (Vec3::new(-18.5, 3.6, -0.4), Vec3::new(3.4, 7.2, 3.4), dark_stone),
+        (Vec3::new(18.5, 3.6, -0.4), Vec3::new(3.4, 7.2, 3.4), dark_stone),
+        // Crimson Dominion siege banners hanging from gatehouse towers
+        (Vec3::new(-4.8, 4.6, -1.9), Vec3::new(1.0, 2.4, 0.12), banner),
+        (Vec3::new(4.8, 4.6, -1.9), Vec3::new(1.0, 2.4, 0.12), banner),
+    ];
+
+    // Crenellations / merlons along top of both curtain walls
+    for i in 0..7 {
+        let x = -17.0 + i as f32 * 1.9;
+        parts.push((Vec3::new(x, 4.75, -0.9), Vec3::new(1.0, 0.8, 0.55), dark_stone));
+        parts.push((Vec3::new(-x, 4.75, -0.9), Vec3::new(1.0, 0.8, 0.55), dark_stone));
+    }
+
+    build_merged_box_mesh(&parts)
+}
+
 /// Crescent sword slash arc in the XZ plane for melee & Storm Dash VFX.
 pub fn build_slash_arc_mesh(color: [f32; 4]) -> Mesh {
     let mut parts = Vec::new();

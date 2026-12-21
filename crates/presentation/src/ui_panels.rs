@@ -17,8 +17,11 @@ use eydora_simulation::{
     world_map::{StateId, WorldMapSim},
 };
 
-use crate::i18n::{
-    class_title, format_item_stats, item_name, rarity_color, rarity_label, slot_label, Language,
+use crate::{
+    i18n::{
+        class_title, format_item_stats, item_name, rarity_color, rarity_label, slot_label, Language,
+    },
+    icons::UiIcons,
 };
 
 #[derive(Resource, Clone)]
@@ -84,6 +87,7 @@ pub enum UiAction {
 pub fn spawn_loot_modal(
     commands: &mut Commands,
     font: &Handle<Font>,
+    icons: &UiIcons,
     lang: Language,
     world: &WorldMapSim,
 ) {
@@ -134,27 +138,45 @@ pub fn spawn_loot_modal(
                         justify_content: JustifyContent::SpaceBetween,
                         align_items: AlignItems::Center,
                         column_gap: Val::Px(10.0),
+                        border: UiRect::all(Val::Px(1.5)),
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0.11, 0.13, 0.19, 0.95)),
+                    BackgroundColor(Color::srgba(0.08, 0.08, 0.07, 0.98)),
+                    BorderColor(col),
                 ))
                 .with_children(|row| {
                     row.spawn(Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(3.0),
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(10.0),
                         ..default()
                     })
-                    .with_children(|info| {
-                        info.spawn((
-                            Text::new(format!("{name}  [{r_lbl} • {s_lbl}]")),
-                            text_font(15.0),
-                            TextColor(col),
+                    .with_children(|left_grp| {
+                        left_grp.spawn((
+                            ImageNode::new(icons.for_item(item)),
+                            Node {
+                                width: Val::Px(36.0),
+                                height: Val::Px(36.0),
+                                ..default()
+                            },
                         ));
-                        info.spawn((
-                            Text::new(stats),
-                            text_font(13.0),
-                            TextColor(Color::srgb(0.82, 0.86, 0.92)),
-                        ));
+                        left_grp
+                            .spawn(Node {
+                                flex_direction: FlexDirection::Column,
+                                row_gap: Val::Px(3.0),
+                                ..default()
+                            })
+                            .with_children(|info| {
+                                info.spawn((
+                                    Text::new(format!("{name}  [{r_lbl} • {s_lbl}]")),
+                                    text_font(15.0),
+                                    TextColor(col),
+                                ));
+                                info.spawn((
+                                    Text::new(stats),
+                                    text_font(13.0),
+                                    TextColor(Color::srgb(0.84, 0.86, 0.90)),
+                                ));
+                            });
                     });
 
                     row.spawn(Node {
@@ -208,6 +230,7 @@ pub fn spawn_loot_modal(
 pub fn spawn_inventory_modal(
     commands: &mut Commands,
     font: &Handle<Font>,
+    icons: &UiIcons,
     lang: Language,
     world: &WorldMapSim,
 ) {
@@ -367,9 +390,9 @@ pub fn spawn_inventory_modal(
                         );
                     });
 
-                    // Equipped slots
+                    // Paper-Doll Equipped Slots (Titan Quest × Warband style!)
                     left.spawn((
-                        Text::new(lang.t("НАДЕТАЯ ЭКИПИРОВКА:", "EQUIPPED GEAR:")),
+                        Text::new(lang.t("ЭКИПИРОВКА ГЕРОЯ (КУКЛА):", "HERO PAPER-DOLL EQUIPMENT:")),
                         text_font(13.5),
                         TextColor(Color::srgb(0.95, 0.84, 0.42)),
                     ));
@@ -379,38 +402,74 @@ pub fn spawn_inventory_modal(
                         (ItemSlot::Armor, &ch.equipped_armor),
                         (ItemSlot::Shield, &ch.equipped_shield),
                     ] {
+                        let slot_border = opt
+                            .as_ref()
+                            .map_or(Color::srgb(0.46, 0.38, 0.22), |it| rarity_color(it.rarity));
+                        let slot_icon = opt
+                            .as_ref()
+                            .map_or_else(|| icons.empty_slot.clone(), |it| icons.for_item(it));
                         left.spawn((
                             Node {
                                 width: Val::Percent(100.0),
-                                padding: UiRect::all(Val::Px(7.0)),
+                                padding: UiRect::all(Val::Px(6.0)),
                                 justify_content: JustifyContent::SpaceBetween,
                                 align_items: AlignItems::Center,
+                                column_gap: Val::Px(8.0),
+                                border: UiRect::all(Val::Px(1.5)),
                                 ..default()
                             },
                             BackgroundColor(Color::srgba(0.08, 0.08, 0.07, 0.98)),
+                            BorderColor(slot_border),
                         ))
                         .with_children(|srow| {
-                            if let Some(it) = opt {
-                                srow.spawn(Node {
-                                    flex_direction: FlexDirection::Column,
-                                    ..default()
-                                })
-                                .with_children(|info| {
-                                    info.spawn((
+                            srow.spawn(Node {
+                                align_items: AlignItems::Center,
+                                column_gap: Val::Px(8.0),
+                                ..default()
+                            })
+                            .with_children(|grp| {
+                                grp.spawn((
+                                    ImageNode::new(slot_icon),
+                                    Node {
+                                        width: Val::Px(36.0),
+                                        height: Val::Px(36.0),
+                                        ..default()
+                                    },
+                                ));
+                                if let Some(it) = opt {
+                                    grp.spawn(Node {
+                                        flex_direction: FlexDirection::Column,
+                                        ..default()
+                                    })
+                                    .with_children(|info| {
+                                        info.spawn((
+                                            Text::new(format!(
+                                                "{}: {}",
+                                                slot_label(lang, slot),
+                                                item_name(lang, it)
+                                            )),
+                                            text_font(13.0),
+                                            TextColor(rarity_color(it.rarity)),
+                                        ));
+                                        info.spawn((
+                                            Text::new(format_item_stats(lang, it)),
+                                            text_font(11.5),
+                                            TextColor(Color::srgb(0.78, 0.82, 0.88)),
+                                        ));
+                                    });
+                                } else {
+                                    grp.spawn((
                                         Text::new(format!(
                                             "{}: {}",
                                             slot_label(lang, slot),
-                                            item_name(lang, it)
+                                            lang.t("(пусто)", "(empty)")
                                         )),
-                                        text_font(13.5),
-                                        TextColor(rarity_color(it.rarity)),
+                                        text_font(13.0),
+                                        TextColor(Color::srgb(0.55, 0.58, 0.64)),
                                     ));
-                                    info.spawn((
-                                        Text::new(format_item_stats(lang, it)),
-                                        text_font(12.0),
-                                        TextColor(Color::srgb(0.78, 0.82, 0.88)),
-                                    ));
-                                });
+                                }
+                            });
+                            if opt.is_some() {
                                 spawn_action_button(
                                     srow,
                                     font,
@@ -418,19 +477,58 @@ pub fn spawn_inventory_modal(
                                     Color::srgb(0.42, 0.34, 0.24),
                                     UiAction::UnequipSlot(slot),
                                 );
-                            } else {
-                                srow.spawn((
-                                    Text::new(format!(
-                                        "{}: {}",
-                                        slot_label(lang, slot),
-                                        lang.t("(пусто)", "(empty)")
-                                    )),
-                                    text_font(13.0),
-                                    TextColor(Color::srgb(0.55, 0.58, 0.64)),
-                                ));
                             }
                         });
                     }
+                    // Divine Relic / Storm Shard Paper-Doll Slot
+                    let shard_claimed = world.shard.location != ShardLocation::SealedInDungeon;
+                    left.spawn((
+                        Node {
+                            width: Val::Percent(100.0),
+                            padding: UiRect::all(Val::Px(6.0)),
+                            align_items: AlignItems::Center,
+                            column_gap: Val::Px(8.0),
+                            border: UiRect::all(Val::Px(1.5)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.08, 0.08, 0.07, 0.98)),
+                        BorderColor(if shard_claimed {
+                            Color::srgb(0.28, 0.92, 1.0)
+                        } else {
+                            Color::srgb(0.42, 0.36, 0.24)
+                        }),
+                    ))
+                    .with_children(|rrow| {
+                        rrow.spawn((
+                            ImageNode::new(if shard_claimed {
+                                icons.shard_storm.clone()
+                            } else {
+                                icons.empty_slot.clone()
+                            }),
+                            Node {
+                                width: Val::Px(32.0),
+                                height: Val::Px(32.0),
+                                ..default()
+                            },
+                        ));
+                        rrow.spawn((
+                            Text::new(format!(
+                                "{}: {}",
+                                lang.t("Реликвия", "Relic"),
+                                if shard_claimed {
+                                    lang.t("Осколок Бури (Активен)", "Storm Shard (Active)")
+                                } else {
+                                    lang.t("Запечатан в Святилище", "Sealed in Sanctum")
+                                }
+                            )),
+                            text_font(12.5),
+                            TextColor(if shard_claimed {
+                                Color::srgb(0.36, 0.94, 1.0)
+                            } else {
+                                Color::srgb(0.60, 0.60, 0.62)
+                            }),
+                        ));
+                    });
                 });
 
                 // RIGHT COLUMN: Bag / Inventory item cards
@@ -482,30 +580,47 @@ pub fn spawn_inventory_modal(
                                 .spawn((
                                     Node {
                                         width: Val::Percent(100.0),
-                                        padding: UiRect::all(Val::Px(7.0)),
+                                        padding: UiRect::all(Val::Px(6.0)),
                                         justify_content: JustifyContent::SpaceBetween,
                                         align_items: AlignItems::Center,
                                         column_gap: Val::Px(8.0),
+                                        border: UiRect::all(Val::Px(1.0)),
                                         ..default()
                                     },
                                     BackgroundColor(Color::srgba(0.08, 0.08, 0.07, 0.98)),
+                                    BorderColor(Color::srgb(0.46, 0.38, 0.22)),
                                 ))
                                 .with_children(|irow| {
                                     irow.spawn(Node {
-                                        flex_direction: FlexDirection::Column,
+                                        align_items: AlignItems::Center,
+                                        column_gap: Val::Px(8.0),
                                         ..default()
                                     })
-                                    .with_children(|info| {
-                                        info.spawn((
-                                            Text::new(format!("{name} [{r_lbl}]")),
-                                            text_font(13.5),
-                                            TextColor(col),
+                                    .with_children(|grp| {
+                                        grp.spawn((
+                                            ImageNode::new(icons.for_item(item)),
+                                            Node {
+                                                width: Val::Px(32.0),
+                                                height: Val::Px(32.0),
+                                                ..default()
+                                            },
                                         ));
-                                        info.spawn((
-                                            Text::new(stats),
-                                            text_font(12.0),
-                                            TextColor(Color::srgb(0.78, 0.82, 0.88)),
-                                        ));
+                                        grp.spawn(Node {
+                                            flex_direction: FlexDirection::Column,
+                                            ..default()
+                                        })
+                                        .with_children(|info| {
+                                            info.spawn((
+                                                Text::new(format!("{name} [{r_lbl}]")),
+                                                text_font(13.0),
+                                                TextColor(col),
+                                            ));
+                                            info.spawn((
+                                                Text::new(stats),
+                                                text_font(11.5),
+                                                TextColor(Color::srgb(0.78, 0.82, 0.88)),
+                                            ));
+                                        });
                                     });
 
                                     irow.spawn(Node {
