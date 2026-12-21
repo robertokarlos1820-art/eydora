@@ -2,7 +2,7 @@
 //! 2 Cities, 1 Village, 2 States, autonomous Caravan, Enemy Army, battle transitions & return.
 //! Zero rendering dependencies.
 
-use eydora_content::items::roll_loot_item;
+use eydora_content::items::{roll_battle_loot, ItemDef};
 use eydora_core::EntityId;
 use serde::{Deserialize, Serialize};
 
@@ -142,6 +142,8 @@ pub struct WorldMapSim {
     #[serde(skip)]
     pub pending_dungeon: bool,
     #[serde(skip)]
+    pub pending_loot: Vec<ItemDef>,
+    #[serde(skip)]
     pub events: Vec<WorldEvent>,
 }
 
@@ -250,6 +252,7 @@ impl WorldMapSim {
             encounter_cooldown: 0.0,
             pending_encounter: None,
             pending_dungeon: false,
+            pending_loot: Vec::new(),
             events: Vec::new(),
         }
     }
@@ -280,16 +283,44 @@ impl WorldMapSim {
                     new_level: self.player.character.level,
                 });
             }
-            let loot = roll_loot_item(self.day as u64 * 31 + 777, 2);
-            let loot_name = loot.name.clone();
-            self.player.character.add_item(loot);
-            self.events.push(WorldEvent::LootFound {
-                item_name: loot_name,
-            });
+            let loot = roll_battle_loot(self.day as u64 * 31 + 777, 3, 2);
+            self.pending_loot.extend(loot);
         } else {
             self.player.hero_hp = hero_hp_left.clamp(35.0, self.player.hero_max_hp);
             self.player.pos = [-8.0, 5.5];
         }
+    }
+
+    pub fn take_loot_item(&mut self, idx: usize) -> Option<ItemDef> {
+        if idx >= self.pending_loot.len() {
+            return None;
+        }
+        let item = self.pending_loot.remove(idx);
+        self.player.character.add_item(item.clone());
+        Some(item)
+    }
+
+    pub fn leave_loot_item(&mut self, idx: usize) -> Option<ItemDef> {
+        if idx >= self.pending_loot.len() {
+            return None;
+        }
+        Some(self.pending_loot.remove(idx))
+    }
+
+    pub fn take_all_loot(&mut self) -> usize {
+        let count = self.pending_loot.len();
+        for item in self.pending_loot.drain(..) {
+            self.player.character.add_item(item);
+        }
+        count
+    }
+
+    pub fn sell_inventory_item(&mut self, idx: usize) -> Option<(ItemDef, i32)> {
+        self.nearby_friendly_settlement()?;
+        let item = self.player.character.drop_inventory_index(idx)?;
+        let gold_earned = (item.value_gold / 2).max(5);
+        self.player.gold += gold_earned;
+        Some((item, gold_earned))
     }
 
     pub fn sync_hero_max_hp(&mut self) {
@@ -420,15 +451,12 @@ impl WorldMapSim {
                     new_level: self.player.character.level,
                 });
             }
-            let loot = roll_loot_item(
+            let loot = roll_battle_loot(
                 self.day as u64 * 97 + self.player.battles_won as u64 * 17,
+                2,
                 if self.storm_hunter.id == outcome.warband_id { 2 } else { 1 },
             );
-            let loot_name = loot.name.clone();
-            self.player.character.add_item(loot);
-            self.events.push(WorldEvent::LootFound {
-                item_name: loot_name,
-            });
+            self.pending_loot.extend(loot);
             if self.warband.id == outcome.warband_id {
                 self.warband.alive = false;
                 self.warband.respawn_timer = 18.0;
@@ -682,5 +710,21 @@ mod tests {
         assert!(world_hero.storm_hunter.alive);
         // Enforced uniqueness: cannot also apply a second time
         assert!(!world_hero.apply_shard_choice(ShardApplication::ForgeIntoWeapon));
+    }
+
+    #[test]
+    fn post_battle_loot_pool_lets_player_take_or_leave_each_item() {
+        let mut world = WorldMapSim::new();
+        world.complete_dungeon(true, 120.0);
+        assert!(world.pending_loot.len() >= 3);
+        let before_bag = world.player.character.inventory.len();
+        let taken = world.take_loot_item(0).expect("first loot item");
+        assert_eq!(world.player.character.inventory.len(), before_bag + 1);
+        assert!(world.player.character.inventory.iter().any(|i| i.id == taken.id));
+
+        let left_count_before = world.pending_loot.len();
+        assert!(world.leave_loot_item(0).is_some());
+        assert_eq!(world.pending_loot.len(), left_count_before - 1);
+        assert_eq!(world.player.character.inventory.len(), before_bag + 1);
     }
 }

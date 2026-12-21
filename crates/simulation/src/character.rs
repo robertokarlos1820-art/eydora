@@ -173,6 +173,56 @@ impl HeroCharacter {
         Some((item.name, item.heal_amount as f32))
     }
 
+    pub fn equip_inventory_index(&mut self, idx: usize) -> Option<String> {
+        if idx >= self.inventory.len() {
+            return None;
+        }
+        let slot = self.inventory[idx].slot;
+        let target = match slot {
+            ItemSlot::Weapon => &mut self.equipped_weapon,
+            ItemSlot::Armor => &mut self.equipped_armor,
+            ItemSlot::Shield => &mut self.equipped_shield,
+            ItemSlot::Consumable => return None,
+        };
+        let new_item = self.inventory.remove(idx);
+        let name = new_item.name.clone();
+        if let Some(old) = target.replace(new_item) {
+            self.inventory.push(old);
+        }
+        Some(name)
+    }
+
+    pub fn unequip_slot(&mut self, slot: ItemSlot) -> Option<String> {
+        let target = match slot {
+            ItemSlot::Weapon => &mut self.equipped_weapon,
+            ItemSlot::Armor => &mut self.equipped_armor,
+            ItemSlot::Shield => &mut self.equipped_shield,
+            ItemSlot::Consumable => return None,
+        };
+        let old = target.take()?;
+        let name = old.name.clone();
+        self.inventory.push(old);
+        Some(name)
+    }
+
+    pub fn use_inventory_index(&mut self, idx: usize) -> Option<(String, f32)> {
+        if idx >= self.inventory.len() {
+            return None;
+        }
+        if self.inventory[idx].slot != ItemSlot::Consumable || self.inventory[idx].heal_amount <= 0 {
+            return None;
+        }
+        let item = self.inventory.remove(idx);
+        Some((item.name, item.heal_amount as f32))
+    }
+
+    pub fn drop_inventory_index(&mut self, idx: usize) -> Option<ItemDef> {
+        if idx >= self.inventory.len() {
+            return None;
+        }
+        Some(self.inventory.remove(idx))
+    }
+
     fn equipped_items(&self) -> impl Iterator<Item = &ItemDef> {
         self.equipped_weapon
             .iter()

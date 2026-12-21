@@ -31,7 +31,14 @@ use eydora_simulation::{
     },
 };
 
-use crate::build_merged_box_mesh;
+use crate::{
+    build_merged_box_mesh,
+    i18n::{class_title, climate_label, item_name, shard_location_label, Language},
+    ui_panels::{
+        load_embedded_cyrillic_font, spawn_inventory_modal, spawn_loot_modal, ModalRoot, UiAction,
+        UiFont,
+    },
+};
 
 const FIXED_DT: f32 = 1.0 / 60.0;
 
@@ -62,7 +69,9 @@ struct CampaignState {
     accumulator: f32,
     battle_selection: SquadSelection,
     camera_yaw: f32,
+    lang: Language,
     show_character_panel: bool,
+    modal_dirty: bool,
     banner_text: String,
     banner_timer: f32,
 }
@@ -125,9 +134,11 @@ struct WorldHudRight;
 #[derive(Component)]
 struct WorldBannerText;
 #[derive(Component)]
-struct CharacterOverlayNode;
+struct WorldLegendText;
 #[derive(Component)]
-struct CharacterOverlayText;
+struct DungeonLegendText;
+#[derive(Component)]
+struct BattleLegendText;
 
 // Battle & Dungeon shared markers
 #[derive(Component)]
@@ -189,15 +200,18 @@ pub fn run_prototype_d() {
             accumulator: 0.0,
             battle_selection: SquadSelection::All,
             camera_yaw: 0.0,
+            lang: Language::Ru,
             show_character_panel: false,
-            banner_text: "EYDORA MVP 0.1 — PRESS [I] FOR CHARACTER/GEAR, [F9/F10] SAVE/LOAD"
-                .to_string(),
-            banner_timer: 3.5,
+            modal_dirty: false,
+            banner_text:
+                "EYDORA MVP 0.1 — [I] Инвентарь и Персонаж | [L] Язык RU/EN | [F9/F10] Сохр./Загр."
+                    .to_string(),
+            banner_timer: 4.0,
         })
         .add_plugins((
             DefaultPlugins.set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "EYDORA — MVP 0.1 (Exile Lands: RPG, Squads, Shards & Save/Load)".into(),
+                    title: "EYDORA — MVP 0.1 (Земли Изгнанников)".into(),
                     resolution: WindowResolution::new(
                         config.default_window_width,
                         config.default_window_height,
@@ -215,12 +229,17 @@ pub fn run_prototype_d() {
         .add_systems(OnEnter(CampaignScreen::WorldMap), spawn_world_map_scene)
         .add_systems(
             OnExit(CampaignScreen::WorldMap),
-            despawn_marked::<WorldSceneEntity>,
+            (
+                despawn_marked::<WorldSceneEntity>,
+                despawn_marked::<ModalRoot>,
+            ),
         )
         .add_systems(
             Update,
             (
+                handle_modal_buttons,
                 update_world_map_sim,
+                rebuild_modal_ui_if_dirty,
                 sync_world_map_visuals,
                 update_world_camera,
                 update_world_hud,
@@ -281,8 +300,11 @@ fn setup_shared_camera_and_assets(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut fonts: ResMut<Assets<Font>>,
     mut next_state: ResMut<NextState<CampaignScreen>>,
 ) {
+    let font_handle = load_embedded_cyrillic_font(&mut fonts);
+    commands.insert_resource(UiFont(font_handle));
     // Persistent Low-End First camera (never recreated across scene transitions!)
     commands.spawn((
         Camera3d::default(),
@@ -610,9 +632,15 @@ fn build_soldier_mesh(armor_color: [f32; 4], shield_color: [f32; 4], has_shield:
 
 fn spawn_world_map_scene(
     mut commands: Commands,
-    campaign: Res<CampaignState>,
+    mut campaign: ResMut<CampaignState>,
     assets: Res<CampaignAssets>,
+    ui_font: Res<UiFont>,
 ) {
+    // If returning from a victorious battle/dungeon with loot, immediately open the Loot Modal!
+    if !campaign.world.pending_loot.is_empty() || campaign.show_character_panel {
+        campaign.modal_dirty = true;
+    }
+    let font = &ui_font.0;
     commands.spawn((
         Mesh3d(assets.world_ground_mesh.clone()),
         MeshMaterial3d(assets.normal_mat.clone()),
@@ -742,8 +770,9 @@ fn spawn_world_map_scene(
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("EYDORA — GLOBAL MAP"),
+                Text::new("EYDORA"),
                 TextFont {
+                    font: font.clone(),
                     font_size: 13.5,
                     ..default()
                 },
@@ -767,8 +796,9 @@ fn spawn_world_map_scene(
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("WORLD & SHARD"),
+                Text::new("МИР"),
                 TextFont {
+                    font: font.clone(),
                     font_size: 13.5,
                     ..default()
                 },
@@ -783,52 +813,25 @@ fn spawn_world_map_scene(
             Node {
                 position_type: PositionType::Absolute,
                 top: Val::Px(12.0),
-                left: Val::Percent(27.0),
-                width: Val::Percent(46.0),
+                left: Val::Percent(25.0),
+                width: Val::Percent(50.0),
                 justify_content: JustifyContent::Center,
                 padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.06, 0.09, 0.76)),
+            BackgroundColor(Color::srgba(0.05, 0.06, 0.09, 0.78)),
             WorldSceneEntity,
         ))
         .with_children(|parent| {
             parent.spawn((
                 Text::new(""),
                 TextFont {
-                    font_size: 17.0,
+                    font: font.clone(),
+                    font_size: 16.5,
                     ..default()
                 },
                 TextColor(Color::srgb(0.45, 0.92, 1.0)),
                 WorldBannerText,
-            ));
-        });
-
-    // Character & Inventory Overlay (toggled with [I])
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(130.0),
-                left: Val::Percent(22.0),
-                width: Val::Percent(56.0),
-                padding: UiRect::all(Val::Px(14.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.04, 0.05, 0.09, 0.93)),
-            Visibility::Hidden,
-            CharacterOverlayNode,
-            WorldSceneEntity,
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                Text::new("CHARACTER & INVENTORY"),
-                TextFont {
-                    font_size: 13.5,
-                    ..default()
-                },
-                TextColor(Color::srgb(0.94, 0.96, 1.0)),
-                CharacterOverlayText,
             ));
         });
 
@@ -842,22 +845,179 @@ fn spawn_world_map_scene(
                 padding: UiRect::all(Val::Px(8.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.06, 0.09, 0.78)),
+            BackgroundColor(Color::srgba(0.05, 0.06, 0.09, 0.80)),
             WorldSceneEntity,
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new(
-                    "MVP 0.1: WASD Move | [I] Character/Inventory | [7/8/9] Train Warrior/Stormbringer/Warlord | [G] Equip Best | [H] Heal Potion | [F9] Save | [F10] Load\n\
-                     SETTLEMENT: [F1] Recruit [F2] Buy [F3] Sell [F4] Heal | SANCTUM: [E] Enter | SHARD: [F5] Absorb [F6] Forge [F7] Army [F8] Solhaven",
-                ),
+                Text::new(""),
                 TextFont {
+                    font: font.clone(),
                     font_size: 12.0,
                     ..default()
                 },
                 TextColor(Color::srgb(0.84, 0.89, 0.94)),
+                WorldLegendText,
             ));
         });
+}
+
+fn handle_modal_buttons(
+    mut campaign: ResMut<CampaignState>,
+    interaction_q: Query<(&Interaction, &UiAction), Changed<Interaction>>,
+) {
+    let lang = campaign.lang;
+    for (interaction, action) in &interaction_q {
+        if *interaction != Interaction::Pressed {
+            continue;
+        }
+        match *action {
+            UiAction::TakeLoot(idx) => {
+                if let Some(it) = campaign.world.take_loot_item(idx) {
+                    let n = item_name(lang, &it);
+                    campaign.banner_text = format!("{}: {n}", lang.t("Забрано в сумку", "Looted"));
+                    campaign.banner_timer = 1.6;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::LeaveLoot(idx) => {
+                if let Some(it) = campaign.world.leave_loot_item(idx) {
+                    let n = item_name(lang, &it);
+                    campaign.banner_text = format!("{}: {n}", lang.t("Оставлено", "Left behind"));
+                    campaign.banner_timer = 1.4;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::TakeAllLoot => {
+                let count = campaign.world.take_all_loot();
+                campaign.banner_text = format!(
+                    "{}: {count}",
+                    lang.t("Забрано предметов", "Looted all items")
+                );
+                campaign.banner_timer = 1.8;
+                campaign.modal_dirty = true;
+            }
+            UiAction::CloseLoot => {
+                campaign.world.pending_loot.clear();
+                campaign.modal_dirty = true;
+            }
+            UiAction::EquipBagItem(idx) => {
+                if campaign
+                    .world
+                    .player
+                    .character
+                    .equip_inventory_index(idx)
+                    .is_some()
+                {
+                    campaign.world.sync_hero_max_hp();
+                    campaign.banner_text =
+                        lang.t("Экипировка обновлена", "Equipment updated").to_string();
+                    campaign.banner_timer = 1.4;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::UseBagItem(idx) => {
+                if let Some((_, heal)) = campaign.world.player.character.use_inventory_index(idx) {
+                    campaign.world.player.hero_hp = (campaign.world.player.hero_hp + heal)
+                        .min(campaign.world.player.hero_max_hp);
+                    campaign.banner_text = format!(
+                        "{} (+{heal:.0} HP)",
+                        lang.t("Выпито зелье", "Drank potion")
+                    );
+                    campaign.banner_timer = 1.5;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::SellBagItem(idx) => {
+                if let Some((it, gold)) = campaign.world.sell_inventory_item(idx) {
+                    let n = item_name(lang, &it);
+                    campaign.banner_text = format!(
+                        "{}: {n} (+{gold}{})",
+                        lang.t("Продано", "Sold"),
+                        lang.t(" зол.", "g")
+                    );
+                    campaign.banner_timer = 1.6;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::DropBagItem(idx) => {
+                if let Some(it) = campaign.world.player.character.drop_inventory_index(idx) {
+                    let n = item_name(lang, &it);
+                    campaign.banner_text = format!("{}: {n}", lang.t("Выброшено", "Dropped"));
+                    campaign.banner_timer = 1.4;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::UnequipSlot(slot) => {
+                if campaign
+                    .world
+                    .player
+                    .character
+                    .unequip_slot(slot)
+                    .is_some()
+                {
+                    campaign.world.sync_hero_max_hp();
+                    campaign.banner_text = lang.t("Предмет снят в сумку", "Unequipped to bag").to_string();
+                    campaign.banner_timer = 1.4;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::EquipBestGear => {
+                let swapped = campaign.world.player.character.equip_best_gear();
+                campaign.world.sync_hero_max_hp();
+                campaign.banner_text = if swapped > 0 {
+                    format!("{}: {swapped}", lang.t("Надето лучших предметов", "Equipped better items"))
+                } else {
+                    lang.t("Уже надета лучшая экипировка", "Already wearing best gear").to_string()
+                };
+                campaign.banner_timer = 1.6;
+                campaign.modal_dirty = true;
+            }
+            UiAction::TrainDiscipline(disc) => {
+                if campaign.world.player.character.train_discipline(disc) {
+                    campaign.world.sync_hero_max_hp();
+                    let title = class_title(lang, campaign.world.player.character.class_title());
+                    campaign.banner_text = format!("{}: {title}", lang.t("Класс", "Class"));
+                    campaign.banner_timer = 2.0;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::ToggleLanguage => {
+                campaign.lang = campaign.lang.toggle();
+                let new_lang = campaign.lang;
+                campaign.banner_text =
+                    format!("{}: {}", new_lang.t("Язык", "Language"), new_lang.code());
+                campaign.banner_timer = 1.6;
+                campaign.modal_dirty = true;
+            }
+            UiAction::CloseInventory => {
+                campaign.show_character_panel = false;
+                campaign.modal_dirty = true;
+            }
+        }
+    }
+}
+
+fn rebuild_modal_ui_if_dirty(
+    mut commands: Commands,
+    mut campaign: ResMut<CampaignState>,
+    ui_font: Res<UiFont>,
+    existing_modals: Query<Entity, With<ModalRoot>>,
+) {
+    if !campaign.modal_dirty {
+        return;
+    }
+    campaign.modal_dirty = false;
+
+    for e in &existing_modals {
+        commands.entity(e).despawn_recursive();
+    }
+
+    if !campaign.world.pending_loot.is_empty() {
+        spawn_loot_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
+    } else if campaign.show_character_panel {
+        spawn_inventory_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
+    }
 }
 
 fn update_world_map_sim(
@@ -879,6 +1039,31 @@ fn update_world_map_sim(
         WorldClimateState::SolisStormBlessed => Color::srgb(0.28, 0.56, 0.76),
     };
 
+    // Toggle language RU <-> EN at any time with [L]
+    if keys.just_pressed(KeyCode::KeyL) {
+        campaign.lang = campaign.lang.toggle();
+        let l = campaign.lang;
+        campaign.banner_text = format!("{}: {}", l.t("Язык", "Language"), l.code());
+        campaign.banner_timer = 1.6;
+        campaign.modal_dirty = true;
+    }
+
+    let lang = campaign.lang;
+
+    // If Post-Battle Loot modal is open, handle keyboard shortcuts and pause map movement
+    if !campaign.world.pending_loot.is_empty() {
+        if keys.just_pressed(KeyCode::KeyA) {
+            let count = campaign.world.take_all_loot();
+            campaign.banner_text = format!("{}: {count}", lang.t("Забрано предметов", "Looted all items"));
+            campaign.banner_timer = 1.8;
+            campaign.modal_dirty = true;
+        } else if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Escape) {
+            campaign.world.pending_loot.clear();
+            campaign.modal_dirty = true;
+        }
+        return;
+    }
+
     if keys.just_pressed(KeyCode::Space) {
         campaign.world.paused = !campaign.world.paused;
     }
@@ -891,16 +1076,18 @@ fn update_world_map_sim(
     }
 
     // MVP 0.1 Character Sheet, Disciplines, Equipment, Potions, Quick Save/Load
-    if keys.just_pressed(KeyCode::KeyI) {
+    if keys.just_pressed(KeyCode::KeyI) || (campaign.show_character_panel && keys.just_pressed(KeyCode::Escape)) {
         campaign.show_character_panel = !campaign.show_character_panel;
+        campaign.modal_dirty = true;
     }
     if keys.just_pressed(KeyCode::Digit7)
         && campaign.world.player.character.train_discipline(Discipline::Warrior)
     {
         campaign.world.sync_hero_max_hp();
-        let title = campaign.world.player.character.class_title();
-        campaign.banner_text = format!("TRAINED WARRIOR! Class: {title}");
+        let title = class_title(lang, campaign.world.player.character.class_title());
+        campaign.banner_text = format!("{} ({title})", lang.t("Прокачан Воин!", "Trained Warrior!"));
         campaign.banner_timer = 2.2;
+        campaign.modal_dirty = true;
     }
     if keys.just_pressed(KeyCode::Digit8)
         && campaign
@@ -909,42 +1096,52 @@ fn update_world_map_sim(
             .character
             .train_discipline(Discipline::Stormbringer)
     {
-        let title = campaign.world.player.character.class_title();
-        campaign.banner_text = format!("TRAINED STORMBRINGER! Class: {title}");
+        let title = class_title(lang, campaign.world.player.character.class_title());
+        campaign.banner_text = format!(
+            "{} ({title})",
+            lang.t("Прокачан Буревестник!", "Trained Stormbringer!")
+        );
         campaign.banner_timer = 2.2;
+        campaign.modal_dirty = true;
     }
     if keys.just_pressed(KeyCode::Digit9)
         && campaign.world.player.character.train_discipline(Discipline::Warlord)
     {
-        let title = campaign.world.player.character.class_title();
-        campaign.banner_text = format!("TRAINED WARLORD! Class: {title}");
+        let title = class_title(lang, campaign.world.player.character.class_title());
+        campaign.banner_text = format!(
+            "{} ({title})",
+            lang.t("Прокачан Полководец!", "Trained Warlord!")
+        );
         campaign.banner_timer = 2.2;
+        campaign.modal_dirty = true;
     }
     if keys.just_pressed(KeyCode::KeyG) {
         let swapped = campaign.world.player.character.equip_best_gear();
         campaign.world.sync_hero_max_hp();
         campaign.banner_text = if swapped > 0 {
-            format!("EQUIPPED {swapped} STRONGER ITEM(S)!")
+            format!("{}: {swapped}", lang.t("Надето лучших предметов", "Equipped better items"))
         } else {
-            "ALREADY WEARING BEST GEAR".to_string()
+            lang.t("Уже надета лучшая экипировка", "Already wearing best gear").to_string()
         };
         campaign.banner_timer = 1.8;
+        campaign.modal_dirty = true;
     }
     if keys.just_pressed(KeyCode::KeyH) {
-        if let Some((item_name, heal)) = campaign.world.player.character.consume_healing_item() {
+        if let Some((_, heal)) = campaign.world.player.character.consume_healing_item() {
             campaign.world.player.hero_hp =
                 (campaign.world.player.hero_hp + heal).min(campaign.world.player.hero_max_hp);
-            campaign.banner_text = format!("USED {item_name} (+{heal:.0} HP)");
+            campaign.banner_text = format!("{} (+{heal:.0} HP)", lang.t("Выпито зелье", "Used potion"));
+            campaign.modal_dirty = true;
         } else {
-            campaign.banner_text = "NO HEALING POTIONS IN INVENTORY".to_string();
+            campaign.banner_text = lang.t("Нет зелий лечения в сумке", "No healing potions in bag").to_string();
         }
         campaign.banner_timer = 1.6;
     }
     if keys.just_pressed(KeyCode::F9) {
         let save = SaveGame::from_world(&campaign.world);
         campaign.banner_text = match save.save_to_file(DEFAULT_SAVE_PATH) {
-            Ok(()) => format!("GAME SAVED -> {DEFAULT_SAVE_PATH}"),
-            Err(e) => format!("SAVE FAILED: {e}"),
+            Ok(()) => format!("{} -> {DEFAULT_SAVE_PATH}", lang.t("Сохранено", "Saved")),
+            Err(e) => format!("{}: {e}", lang.t("Ошибка сохранения", "Save failed")),
         };
         campaign.banner_timer = 2.2;
     }
@@ -952,14 +1149,24 @@ fn update_world_map_sim(
         campaign.banner_text = match SaveGame::load_from_file(DEFAULT_SAVE_PATH) {
             Ok(loaded) => {
                 campaign.world = loaded.world;
+                campaign.modal_dirty = true;
                 format!(
-                    "GAME LOADED (Day {}, Lv.{})",
-                    campaign.world.day, campaign.world.player.character.level
+                    "{} ({} {}, {} {})",
+                    lang.t("Загружено", "Loaded"),
+                    lang.t("День", "Day"),
+                    campaign.world.day,
+                    lang.t("Ур.", "Lv."),
+                    campaign.world.player.character.level
                 )
             }
-            Err(e) => format!("LOAD FAILED: {e}"),
+            Err(e) => format!("{}: {e}", lang.t("Ошибка загрузки", "Load failed")),
         };
         campaign.banner_timer = 2.4;
+    }
+
+    // Pause global map movement while Inventory modal is open
+    if campaign.show_character_panel {
+        return;
     }
 
     // Enter Sunken Sanctum Dungeon when near the cyan ruin!
@@ -1212,7 +1419,7 @@ fn update_world_hud(
             With<WorldHudLeft>,
             Without<WorldHudRight>,
             Without<WorldBannerText>,
-            Without<CharacterOverlayText>,
+            Without<WorldLegendText>,
         ),
     >,
     mut right_q: Query<
@@ -1221,7 +1428,7 @@ fn update_world_hud(
             With<WorldHudRight>,
             Without<WorldHudLeft>,
             Without<WorldBannerText>,
-            Without<CharacterOverlayText>,
+            Without<WorldLegendText>,
         ),
     >,
     mut banner_q: Query<
@@ -1230,14 +1437,13 @@ fn update_world_hud(
             With<WorldBannerText>,
             Without<WorldHudLeft>,
             Without<WorldHudRight>,
-            Without<CharacterOverlayText>,
+            Without<WorldLegendText>,
         ),
     >,
-    mut overlay_vis_q: Query<&mut Visibility, With<CharacterOverlayNode>>,
-    mut overlay_text_q: Query<
+    mut legend_q: Query<
         &mut Text,
         (
-            With<CharacterOverlayText>,
+            With<WorldLegendText>,
             Without<WorldHudLeft>,
             Without<WorldHudRight>,
             Without<WorldBannerText>,
@@ -1249,11 +1455,12 @@ fn update_world_hud(
         .and_then(|d| d.smoothed())
         .unwrap_or(0.0);
 
+    let lang = campaign.lang;
     let w = &campaign.world;
     let p = &w.player;
     let ch = &p.character;
     let speed_str = if w.paused {
-        "PAUSED"
+        lang.t("ПАУЗА", "PAUSED")
     } else if w.time_scale > 1.5 {
         "2x"
     } else {
@@ -1261,68 +1468,98 @@ fn update_world_hud(
     };
 
     let left_text = format!(
-        "EYDORA — MVP 0.1 (Exile Lands)\n\
-         FPS: {:.0}  |  Day {}, {:02.0}:00 [{}]\n\
-         Hero: Lv.{} {} (XP {}/{}, SP: {})\n\
-         HP: {:.0}/{:.0} | Gold: {} | Grain: {} | Bag: {}\n\
-         Army: {}V + {}S (Max {}) | Climate: {}",
+        "EYDORA — MVP 0.1 ({})\n\
+         FPS: {:.0}  |  {} {}, {:02.0}:00 [{}]  |  [L] {}\n\
+         {}: {} {} ({}) | XP {}/{} | {}: {}\n\
+         HP: {:.0}/{:.0} | {}: {} | {}: {} | {}: {}\n\
+         {}: {}Щ + {}К ({}: {}) | {}",
+        lang.t("Земли Изгнанников", "Exile Lands"),
         fps,
+        lang.t("День", "Day"),
         w.day,
         w.hour.floor(),
         speed_str,
+        lang.code(),
+        lang.t("Герой", "Hero"),
+        lang.t("Ур.", "Lv."),
         ch.level,
-        ch.class_title(),
+        class_title(lang, ch.class_title()),
         ch.xp,
         ch.xp_for_next_level(),
+        lang.t("Очки", "SP"),
         ch.skill_points,
         p.hero_hp,
         p.hero_max_hp,
+        lang.t("Зол.", "Gold"),
         p.gold,
+        lang.t("Зерно", "Grain"),
         p.grain,
+        lang.t("Сумка", "Bag"),
         ch.inventory.len(),
+        lang.t("Армия", "Army"),
         p.vanguard,
         p.skirmishers,
+        lang.t("Макс", "Max"),
         ch.max_army_size(),
-        w.shard.climate_state().label(),
+        climate_label(lang, w.shard.climate_state()),
     );
     for mut t in &mut left_q {
         t.0 = left_text.clone();
     }
 
     let action_prompt = if w.can_enter_dungeon() {
-        "\n>> AT SUNKEN SANCTUM! Press [E] or [Enter] to Enter Dungeon & Fight Storm Warden!"
-            .to_string()
+        lang.t(
+            "\n>> ЗАТОПЛЕННОЕ СВЯТИЛИЩЕ! Нажмите [E] или [Enter] для входа в подземелье!",
+            "\n>> AT SUNKEN SANCTUM! Press [E] or [Enter] to Enter Dungeon!",
+        )
+        .to_string()
     } else if w.shard.location == ShardLocation::CarriedByPlayer {
-        "\n>> SHARD UNBOUND! Choose ONE permanent fate:\n\
-         [F5] Absorb (Storm Call)  |  [F6] Forge Stormblade (+14 DMG)\n\
-         [F7] Bind to Army (+30% ATK)  |  [F8] Enshrine in Solhaven (Spire)"
-            .to_string()
+        lang.t(
+            "\n>> ОСКОЛОК У ГЕРОЯ! Выберите судьбу (один раз):\n[F5] Поглотить (Зов Бури) | [F6] Выковать клинок (+14 ур.)\n[F7] Связать с армией (+30% ур.) | [F8] Установить в Солхейвене",
+            "\n>> SHARD UNBOUND! Choose ONE permanent fate:\n[F5] Absorb (Storm Call) | [F6] Forge Stormblade (+14 DMG)\n[F7] Bind to Army (+30% ATK) | [F8] Enshrine in Solhaven",
+        )
+        .to_string()
     } else if let Some(idx) = w.nearby_friendly_settlement() {
         let s = &w.settlements[idx];
         format!(
-            "\nAT {}: [F1] Recruit ({}g) | [F2] Buy ({}g) | [F3] Sell ({}g) | [F4] Heal",
-            s.name, s.recruit_cost, s.grain_price, s.grain_price
+            "\n{} {}: [F1] {} ({}g) | [F2] {} ({}g) | [F3] {} ({}g) | [F4] {}",
+            lang.t("ПОСЕЛЕНИЕ", "AT"),
+            s.name,
+            lang.t("Найм", "Recruit"),
+            s.recruit_cost,
+            lang.t("Купить зерно", "Buy Grain"),
+            s.grain_price,
+            lang.t("Продать", "Sell"),
+            s.grain_price,
+            lang.t("Отдых", "Heal"),
         )
     } else {
-        "\nExplore North Cyan Ruin (Sunken Sanctum) to claim the Storm Shard!".to_string()
+        lang.t(
+            "\nИдите к голубой руине на севере (Святилище) за Осколком Грозы!",
+            "\nExplore North Cyan Ruin (Sunken Sanctum) to claim the Storm Shard!",
+        )
+        .to_string()
     };
 
     let hunter_line = if w.storm_hunter.alive {
-        "Storm Hunters: HUNTING YOU! (Violet Army)"
+        lang.t("Охотники Бури: ПРЕСЛЕДУЮТ ВАС!", "Storm Hunters: HUNTING YOU!")
     } else {
-        "Storm Hunters: Inactive"
+        lang.t("Охотники Бури: неактивны", "Storm Hunters: Inactive")
     };
 
     let right_text = format!(
-        "DIVINE SHARD: {} (Awakening {:.0}%)\n\
-         State: {}\n\
-         Solhaven Pros: {:.0} | Oakhaven Pros: {:.0} | Caravan: {}\n\
+        "{}: {} ({:.0}%)\n\
+         {}: {}\n\
+         Solhaven: {:.0} | Oakhaven: {:.0} | {}: {}\n\
          {}{}",
-        w.shard.name,
+        lang.t("ОСКОЛОК", "SHARD"),
+        lang.t("Осколок Бога Грозы", "Shard of the Storm God"),
         w.shard.awakening,
-        w.shard.location.label(),
+        lang.t("Статус", "State"),
+        shard_location_label(lang, w.shard.location),
         w.settlements[0].prosperity,
         w.settlements[1].prosperity,
+        lang.t("Караван", "Caravan"),
         w.caravan.deliveries_completed,
         hunter_line,
         action_prompt,
@@ -1339,77 +1576,12 @@ fn update_world_hud(
         };
     }
 
-    // Character & Inventory overlay
-    for mut vis in &mut overlay_vis_q {
-        *vis = if campaign.show_character_panel {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
-    }
-
-    if campaign.show_character_panel {
-        let weapon = ch
-            .equipped_weapon
-            .as_ref()
-            .map_or("None".to_string(), |i| {
-                format!("{} [{}] (+{} DMG)", i.name, i.rarity.label(), i.damage_bonus)
-            });
-        let armor = ch
-            .equipped_armor
-            .as_ref()
-            .map_or("None".to_string(), |i| {
-                format!("{} [{}] (+{} HP)", i.name, i.rarity.label(), i.max_hp_bonus)
-            });
-        let shield = ch
-            .equipped_shield
-            .as_ref()
-            .map_or("None".to_string(), |i| {
-                format!("{} [{}] (+{} HP)", i.name, i.rarity.label(), i.max_hp_bonus)
-            });
-        let bag_preview: String = if ch.inventory.is_empty() {
-            "  (empty)".to_string()
-        } else {
-            ch.inventory
-                .iter()
-                .take(8)
-                .map(|i| format!("  - {} [{}] (Power {}, Heal {})", i.name, i.rarity.label(), i.power_score(), i.heal_amount))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-
-        let overlay_text = format!(
-            "=== CHARACTER & INVENTORY ([I] Close) ===\n\
-             Level {} {}  |  XP: {}/{}  |  Skill Points: {}\n\
-             DISCIPLINES: [7] Warrior: {}  |  [8] Stormbringer: {}  |  [9] Warlord: {}\n\
-             COMBAT BONUSES: Sword +{:.0} DMG | Pulse +{:.0} DMG | Army ATK x{:.2} | Max Army {}\n\
-             EQUIPPED:\n\
-               Weapon: {}\n\
-               Armor:  {}\n\
-               Shield: {}\n\
-             INVENTORY ({} items — [G] Equip Best, [H] Use Healing Potion):\n\
-             {}",
-            ch.level,
-            ch.class_title(),
-            ch.xp,
-            ch.xp_for_next_level(),
-            ch.skill_points,
-            ch.warrior_rank,
-            ch.stormbringer_rank,
-            ch.warlord_rank,
-            ch.total_sword_damage_bonus(),
-            ch.total_pulse_damage_bonus(),
-            ch.army_damage_mult(),
-            ch.max_army_size(),
-            weapon,
-            armor,
-            shield,
-            ch.inventory.len(),
-            bag_preview,
-        );
-        for mut t in &mut overlay_text_q {
-            t.0 = overlay_text.clone();
-        }
+    let legend = lang.t(
+        "КАРТА: WASD Движение | [I] Инвентарь и Персонаж | [L] Язык RU/EN | [F9] Сохр. | [F10] Загр. | [Space] Пауза | [Tab] 2x\nПОСЕЛЕНИЕ: [F1] Найм [F2/F3] Зерно [F4] Лечение | СВЯТИЛИЩЕ: [E] Вход | ОСКОЛОК: [F5-F8]",
+        "MAP: WASD Move | [I] Character & Inventory | [L] Lang RU/EN | [F9] Save | [F10] Load | [Space] Pause | [Tab] 2x\nSETTLEMENT: [F1] Recruit [F2/F3] Grain [F4] Heal | SANCTUM: [E] Enter | SHARD: [F5-F8]",
+    );
+    for mut t in &mut legend_q {
+        t.0 = legend.to_string();
     }
 }
 
@@ -1422,7 +1594,9 @@ fn spawn_dungeon_scene(
     mut clear_color: ResMut<ClearColor>,
     campaign: Res<CampaignState>,
     assets: Res<CampaignAssets>,
+    ui_font: Res<UiFont>,
 ) {
+    let font = &ui_font.0;
     clear_color.0 = Color::srgb(0.08, 0.10, 0.16);
     let Some(dungeon) = campaign.dungeon.as_ref() else {
         return;
@@ -1548,8 +1722,9 @@ fn spawn_dungeon_scene(
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("SUNKEN SANCTUM"),
+                Text::new("СВЯТИЛИЩЕ"),
                 TextFont {
+                    font: font.clone(),
                     font_size: 14.0,
                     ..default()
                 },
@@ -1567,8 +1742,8 @@ fn spawn_dungeon_scene(
             Node {
                 position_type: PositionType::Absolute,
                 top: Val::Px(12.0),
-                left: Val::Percent(27.0),
-                width: Val::Percent(46.0),
+                left: Val::Percent(25.0),
+                width: Val::Percent(50.0),
                 justify_content: JustifyContent::Center,
                 padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
                 ..default()
@@ -1580,7 +1755,8 @@ fn spawn_dungeon_scene(
             parent.spawn((
                 Text::new(""),
                 TextFont {
-                    font_size: 18.0,
+                    font: font.clone(),
+                    font_size: 17.5,
                     ..default()
                 },
                 TextColor(Color::srgb(0.45, 0.92, 1.0)),
@@ -1603,15 +1779,14 @@ fn spawn_dungeon_scene(
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new(
-                    "DUNGEON: WASD Move | LMB/J Sword | RMB/K Shield (tap=PARRY!) | Space Dodge | Q/E Pulse | Arrows Camera\n\
-                     ORANGE RING = Storm Warden Lightning Nova (Dodge out!)  |  [Enter] Claim Shard after Boss | [Backspace] Retreat",
-                ),
+                Text::new(""),
                 TextFont {
+                    font: font.clone(),
                     font_size: 12.5,
                     ..default()
                 },
                 TextColor(Color::srgb(0.84, 0.89, 0.94)),
+                DungeonLegendText,
             ));
         });
 }
@@ -1966,8 +2141,9 @@ fn update_dungeon_camera(
 fn update_dungeon_hud(
     diagnostics: Res<DiagnosticsStore>,
     campaign: Res<CampaignState>,
-    mut hero_q: Query<&mut Text, (With<BattleHudHero>, Without<BattleBannerText>)>,
-    mut banner_q: Query<&mut Text, (With<BattleBannerText>, Without<BattleHudHero>)>,
+    mut hero_q: Query<&mut Text, (With<BattleHudHero>, Without<BattleBannerText>, Without<DungeonLegendText>)>,
+    mut banner_q: Query<&mut Text, (With<BattleBannerText>, Without<BattleHudHero>, Without<DungeonLegendText>)>,
+    mut legend_q: Query<&mut Text, (With<DungeonLegendText>, Without<BattleHudHero>, Without<BattleBannerText>)>,
     mut hp_q: Query<&mut Node, (With<HpBarFill>, Without<StaminaBarFill>, Without<EnergyBarFill>)>,
     mut stam_q: Query<&mut Node, (With<StaminaBarFill>, Without<HpBarFill>, Without<EnergyBarFill>)>,
     mut ener_q: Query<&mut Node, (With<EnergyBarFill>, Without<HpBarFill>, Without<StaminaBarFill>)>,
@@ -1975,6 +2151,7 @@ fn update_dungeon_hud(
     let Some(d) = campaign.dungeon.as_ref() else {
         return;
     };
+    let lang = campaign.lang;
     let fps = diagnostics
         .get(&FrameTimeDiagnosticsPlugin::FPS)
         .and_then(|x| x.smoothed())
@@ -1983,16 +2160,21 @@ fn update_dungeon_hud(
     let h = &d.hero;
     let boss = &d.enemies[0];
     let text = format!(
-        "SUNKEN SANCTUM (FPS: {:.0})\n\
-         Hero HP: {:.0}/{:.0} | Stam: {:.0} | Energy: {:.0}\n\
-         STORM WARDEN (Mini-Boss): {:.0}/{:.0} HP  |  Alive Enemies: {}",
+        "{} (FPS: {:.0})\n\
+         HP: {:.0}/{:.0} | {}: {:.0} | {}: {:.0}\n\
+         {}: {:.0}/{:.0} HP  |  {}: {}",
+        lang.t("ЗАТОПЛЕННОЕ СВЯТИЛИЩЕ", "SUNKEN SANCTUM"),
         fps,
         h.hp,
         h.max_hp,
+        lang.t("Вын", "Stam"),
         h.stamina,
+        lang.t("Энерг", "Energy"),
         h.energy,
+        lang.t("СТРАЖ БУРИ (Мини-босс)", "STORM WARDEN (Mini-Boss)"),
         boss.hp,
         boss.max_hp,
+        lang.t("Врагов", "Alive Enemies"),
         d.alive_enemy_count(),
     );
     for mut t in &mut hero_q {
@@ -2004,6 +2186,13 @@ fn update_dungeon_hud(
         } else {
             String::new()
         };
+    }
+    let leg = lang.t(
+        "ПОДЗЕМЕЛЬЕ: WASD Движение | ЛКМ/J Меч | ПКМ/K Щит (парирование!) | Space Уклонение | Q/E Импульс | Стрелки Камера\nОРАНЖЕВОЕ КОЛЬЦО = Взрыв молний босса (уклоняйтесь!) | [Enter] Забрать Осколок и добычу | [Backspace] Отступить",
+        "DUNGEON: WASD Move | LMB/J Sword | RMB/K Shield (Parry!) | Space Dodge | Q/E Pulse | Arrows Camera\nORANGE RING = Boss Lightning Nova (Dodge out!) | [Enter] Claim Shard & Loot | [Backspace] Retreat",
+    );
+    for mut t in &mut legend_q {
+        t.0 = leg.to_string();
     }
 
     for mut n in &mut hp_q {
@@ -2025,7 +2214,9 @@ fn spawn_tactical_battle_scene(
     mut commands: Commands,
     campaign: Res<CampaignState>,
     assets: Res<CampaignAssets>,
+    ui_font: Res<UiFont>,
 ) {
+    let font = &ui_font.0;
     let Some(battle) = campaign.battle.as_ref() else {
         return;
     };
@@ -2129,8 +2320,9 @@ fn spawn_tactical_battle_scene(
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("TACTICAL BATTLE"),
+                Text::new("БОЙ"),
                 TextFont {
+                    font: font.clone(),
                     font_size: 14.0,
                     ..default()
                 },
@@ -2156,8 +2348,9 @@ fn spawn_tactical_battle_scene(
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("SQUADS"),
+                Text::new("ОТРЯДЫ"),
                 TextFont {
+                    font: font.clone(),
                     font_size: 14.0,
                     ..default()
                 },
@@ -2171,8 +2364,8 @@ fn spawn_tactical_battle_scene(
             Node {
                 position_type: PositionType::Absolute,
                 top: Val::Px(12.0),
-                left: Val::Percent(30.0),
-                width: Val::Percent(40.0),
+                left: Val::Percent(25.0),
+                width: Val::Percent(50.0),
                 justify_content: JustifyContent::Center,
                 padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
                 ..default()
@@ -2184,7 +2377,8 @@ fn spawn_tactical_battle_scene(
             parent.spawn((
                 Text::new(""),
                 TextFont {
-                    font_size: 18.0,
+                    font: font.clone(),
+                    font_size: 17.5,
                     ..default()
                 },
                 TextColor(Color::srgb(1.0, 0.88, 0.35)),
@@ -2206,15 +2400,14 @@ fn spawn_tactical_battle_scene(
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new(
-                    "BATTLE: WASD Move | LMB/J Sword | RMB/K Shield | Space Dodge | Q/E Shard Pulse | [1/2/3] Squads | [F1-F6] Orders/Formations\n\
-                     RETURN TO GLOBAL MAP: [Enter] after Victory/Defeat, or [Backspace] to Retreat",
-                ),
+                Text::new(""),
                 TextFont {
+                    font: font.clone(),
                     font_size: 12.5,
                     ..default()
                 },
                 TextColor(Color::srgb(0.84, 0.89, 0.94)),
+                BattleLegendText,
             ));
         });
 }
@@ -2567,9 +2760,42 @@ fn update_battle_camera(
 fn update_battle_hud(
     diagnostics: Res<DiagnosticsStore>,
     campaign: Res<CampaignState>,
-    mut hero_q: Query<&mut Text, (With<BattleHudHero>, Without<BattleHudSquads>, Without<BattleBannerText>)>,
-    mut squads_q: Query<&mut Text, (With<BattleHudSquads>, Without<BattleHudHero>, Without<BattleBannerText>)>,
-    mut banner_q: Query<&mut Text, (With<BattleBannerText>, Without<BattleHudHero>, Without<BattleHudSquads>)>,
+    mut hero_q: Query<
+        &mut Text,
+        (
+            With<BattleHudHero>,
+            Without<BattleHudSquads>,
+            Without<BattleBannerText>,
+            Without<BattleLegendText>,
+        ),
+    >,
+    mut squads_q: Query<
+        &mut Text,
+        (
+            With<BattleHudSquads>,
+            Without<BattleHudHero>,
+            Without<BattleBannerText>,
+            Without<BattleLegendText>,
+        ),
+    >,
+    mut banner_q: Query<
+        &mut Text,
+        (
+            With<BattleBannerText>,
+            Without<BattleHudHero>,
+            Without<BattleHudSquads>,
+            Without<BattleLegendText>,
+        ),
+    >,
+    mut legend_q: Query<
+        &mut Text,
+        (
+            With<BattleLegendText>,
+            Without<BattleHudHero>,
+            Without<BattleHudSquads>,
+            Without<BattleBannerText>,
+        ),
+    >,
     mut hp_q: Query<&mut Node, (With<HpBarFill>, Without<StaminaBarFill>, Without<EnergyBarFill>)>,
     mut stam_q: Query<&mut Node, (With<StaminaBarFill>, Without<HpBarFill>, Without<EnergyBarFill>)>,
     mut ener_q: Query<&mut Node, (With<EnergyBarFill>, Without<HpBarFill>, Without<StaminaBarFill>)>,
@@ -2577,6 +2803,7 @@ fn update_battle_hud(
     let Some(battle) = campaign.battle.as_ref() else {
         return;
     };
+    let lang = campaign.lang;
     let fps = diagnostics
         .get(&FrameTimeDiagnosticsPlugin::FPS)
         .and_then(|d| d.smoothed())
@@ -2584,22 +2811,27 @@ fn update_battle_hud(
 
     let h = &battle.hero;
     let cd = if h.ability_cooldown <= 0.01 {
-        "READY".to_string()
+        lang.t("ГОТОВО", "READY").to_string()
     } else {
         format!("{:.1}s", h.ability_cooldown)
     };
 
     let hero_text = format!(
-        "TACTICAL BATTLE (FPS: {:.0})\n\
-         Shard: {}\n\
-         Hero HP: {:.0}/{:.0} | Stam: {:.0} | Energy: {:.0}\n\
-         Shard Pulse [Q/E]: {}",
+        "{} (FPS: {:.0})\n\
+         {}: {}\n\
+         HP: {:.0}/{:.0} | {}: {:.0} | {}: {:.0}\n\
+         {} [Q/E]: {}",
+        lang.t("ТАКТИЧЕСКИЙ БОЙ", "TACTICAL BATTLE"),
         fps,
-        campaign.world.shard.location.label(),
+        lang.t("Осколок", "Shard"),
+        shard_location_label(lang, campaign.world.shard.location),
         h.hp,
         h.max_hp,
+        lang.t("Вын", "Stam"),
         h.stamina,
+        lang.t("Энерг", "Energy"),
         h.energy,
+        lang.t("Импульс Осколка", "Shard Pulse"),
         cd
     );
     for mut t in &mut hero_q {
@@ -2609,18 +2841,24 @@ fn update_battle_hud(
     let sq0 = &battle.squads[0];
     let sq1 = &battle.squads[1];
     let squads_text = format!(
-        "[1] Vanguard: {} alive | {} | {} | Morale {:.0}%\n\
-         [2] Skirmish: {} alive | {} | {} | Morale {:.0}%\n\
-         Enemy Alive: {} | [Backspace] Retreat",
+        "[1] {}: {} | {} | {} | {}: {:.0}%\n\
+         [2] {}: {} | {} | {} | {}: {:.0}%\n\
+         {}: {} | [Backspace] {}",
+        lang.t("Щитоносцы", "Vanguard"),
         battle.alive_in_squad(0),
         sq0.order.as_str(),
         sq0.formation.as_str(),
+        lang.t("Мораль", "Morale"),
         sq0.morale,
+        lang.t("Копейщики", "Skirmish"),
         battle.alive_in_squad(1),
         sq1.order.as_str(),
         sq1.formation.as_str(),
+        lang.t("Мораль", "Morale"),
         sq1.morale,
+        lang.t("Врагов живо", "Enemy Alive"),
         battle.alive_on_side(UnitSide::Enemy),
+        lang.t("Отступить", "Retreat"),
     );
     for mut t in &mut squads_q {
         t.0 = squads_text.clone();
@@ -2632,6 +2870,14 @@ fn update_battle_hud(
         } else {
             String::new()
         };
+    }
+
+    let leg = lang.t(
+        "БОЙ: WASD Движение | ЛКМ/J Меч | ПКМ/K Щит | Space Уклонение | Q/E Импульс | [1/2/3] Отряды | [F1-F6] Приказы и строи\nВОЗВРАТ НА КАРТУ: [Enter] после победы (откроется окно добычи!), или [Backspace] для отступления",
+        "BATTLE: WASD Move | LMB/J Sword | RMB/K Shield | Space Dodge | Q/E Pulse | [1/2/3] Squads | [F1-F6] Orders/Formations\nRETURN TO MAP: [Enter] after victory (opens Loot Screen!), or [Backspace] to Retreat",
+    );
+    for mut t in &mut legend_q {
+        t.0 = leg.to_string();
     }
 
     for mut n in &mut hp_q {

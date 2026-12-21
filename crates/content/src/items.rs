@@ -129,6 +129,23 @@ pub fn roll_loot_item(seed: u64, tier: u8) -> ItemDef {
     pool[idx].clone()
 }
 
+/// Rolls a multi-item post-battle loot pool (always includes at least 1 gear piece and 1 consumable/extra).
+pub fn roll_battle_loot(seed: u64, count: usize, tier: u8) -> Vec<ItemDef> {
+    let mut result = Vec::with_capacity(count);
+    for i in 0..count {
+        let item_tier = if i == 0 { tier } else { tier.saturating_sub(1) };
+        let rolled = roll_loot_item(seed.wrapping_add((i as u64 + 1) * 1337), item_tier);
+        result.push(rolled);
+    }
+    // Always include a healing consumable if none rolled and count >= 2
+    if count >= 2 && !result.iter().any(|i| i.slot == ItemSlot::Consumable) {
+        if let Some(pot) = find_item(if tier >= 2 { 31 } else { 30 }) {
+            result.push(pot);
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

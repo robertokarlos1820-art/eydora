@@ -2,6 +2,8 @@
 
 pub mod combat_arena;
 pub mod command_battle;
+pub mod i18n;
+pub mod ui_panels;
 pub mod world_campaign;
 
 pub use combat_arena::run_prototype_b;
