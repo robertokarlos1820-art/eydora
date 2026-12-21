@@ -7,6 +7,7 @@ pub mod command;
 pub mod quests;
 pub mod save;
 pub mod shard;
+pub mod troops;
 pub mod world_map;
 
 use eydora_core::{EntityId, SimSeed};

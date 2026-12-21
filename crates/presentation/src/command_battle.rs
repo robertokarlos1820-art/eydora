@@ -454,6 +454,7 @@ fn selection_label(sel: SquadSelection) -> &'static str {
     match sel {
         SquadSelection::Squad1 => "SQUAD 1 (VANGUARD)",
         SquadSelection::Squad2 => "SQUAD 2 (SKIRMISHERS)",
+        SquadSelection::Squad3 => "SQUAD 3 (RANGED)",
         SquadSelection::All => "ALL SQUADS",
     }
 }
@@ -565,9 +566,13 @@ fn respawn_battle_if_needed(
     for (idx, u) in world.sim.units.iter().enumerate() {
         let mesh = match (u.side, u.role) {
             (UnitSide::Ally, SquadRole::Vanguard) => assets.ally_vanguard_mesh.clone(),
-            (UnitSide::Ally, SquadRole::Skirmisher) => assets.ally_skirmisher_mesh.clone(),
+            (UnitSide::Ally, SquadRole::Skirmisher | SquadRole::Ranged) => {
+                assets.ally_skirmisher_mesh.clone()
+            }
             (UnitSide::Enemy, SquadRole::Vanguard) => assets.enemy_vanguard_mesh.clone(),
-            (UnitSide::Enemy, SquadRole::Skirmisher) => assets.enemy_skirmisher_mesh.clone(),
+            (UnitSide::Enemy, SquadRole::Skirmisher | SquadRole::Ranged) => {
+                assets.enemy_skirmisher_mesh.clone()
+            }
         };
         commands.spawn((
             Mesh3d(mesh),

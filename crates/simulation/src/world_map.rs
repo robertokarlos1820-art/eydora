@@ -13,6 +13,7 @@ use crate::{
     character::HeroCharacter,
     quests::{initial_mvp_quests, DynamicQuest, QuestKind},
     shard::{DivineShard, ShardApplication, ShardLocation},
+    troops::{ArmyRoster, TroopType},
 };
 
 pub const WORLD_HALF_X: f32 = 34.0;
@@ -107,6 +108,7 @@ pub struct PlayerParty {
     pub hero_max_hp: f32,
     pub vanguard: usize,
     pub skirmishers: usize,
+    pub roster: ArmyRoster,
     pub battles_won: u32,
     pub character: HeroCharacter,
 }
@@ -360,6 +362,7 @@ impl WorldMapSim {
         let max_hp = character.total_max_hp();
         let mut cargo = [0i32; 10];
         cargo[TradeGood::Grain.index()] = 4;
+        let roster = ArmyRoster::starting_player_army();
         let player = PlayerParty {
             pos: [-14.0, -5.5],
             yaw: 0.0,
@@ -369,8 +372,9 @@ impl WorldMapSim {
             cargo,
             hero_hp: max_hp,
             hero_max_hp: max_hp,
-            vanguard: 6,
-            skirmishers: 6,
+            vanguard: roster.group_count(0),
+            skirmishers: roster.group_count(1) + roster.group_count(2),
+            roster,
             battles_won: 0,
             character,
         };
@@ -619,18 +623,52 @@ impl WorldMapSim {
         })
     }
 
+    pub fn recruit_troop_type(&mut self, kind: TroopType) -> bool {
+        if self.nearby_friendly_settlement().is_none() {
+            return false;
+        }
+        let cost = kind.stats().recruit_cost;
+        if self.player.gold < cost || self.player.roster.total() >= self.player.character.max_army_size() {
+            return false;
+        }
+        self.player.gold -= cost;
+        self.player.roster.add(kind, 1);
+        self.sync_roster_summary();
+        true
+    }
+
+    pub fn upgrade_troop_type(&mut self, from: TroopType) -> Option<TroopType> {
+        if self.nearby_friendly_settlement().is_none() {
+            return None;
+        }
+        let cost = from.stats().upgrade_cost;
+        if cost <= 0 || self.player.gold < cost {
+            return None;
+        }
+        let (promoted, _) = self.player.roster.upgrade_one(from)?;
+        self.player.gold -= cost;
+        self.sync_roster_summary();
+        Some(promoted)
+    }
+
+    pub fn sync_roster_summary(&mut self) {
+        self.player.vanguard = self.player.roster.group_count(0);
+        self.player.skirmishers = self.player.roster.group_count(1) + self.player.roster.group_count(2);
+    }
+
     pub fn recruit_at_nearby_settlement(&mut self) -> bool {
         let Some(idx) = self.nearby_friendly_settlement() else {
             return false;
         };
         let cost = self.settlements[idx].recruit_cost;
         let max_cap = self.player.character.max_army_size();
-        if self.player.gold < cost || (self.player.vanguard + self.player.skirmishers) >= max_cap {
+        if self.player.gold < cost || self.player.roster.total() >= max_cap {
             return false;
         }
         self.player.gold -= cost;
-        self.player.vanguard = (self.player.vanguard + 1).min(max_cap / 2);
-        self.player.skirmishers = (self.player.skirmishers + 1).min(max_cap / 2);
+        self.player.roster.add(TroopType::Shieldbearer, 1);
+        self.player.roster.add(TroopType::Spearman, 1);
+        self.sync_roster_summary();
         self.events.push(WorldEvent::Recruited {
             vanguard: 1,
             skirmishers: 1,
@@ -771,8 +809,7 @@ impl WorldMapSim {
         if self.hour >= 24.0 {
             self.hour -= 24.0;
             self.day += 1;
-            let troops = (self.player.vanguard + self.player.skirmishers) as i32;
-            let wages = (troops * 2).min(self.player.gold);
+            let wages = self.player.roster.total_daily_wages().min(self.player.gold);
             if wages > 0 {
                 self.player.gold -= wages;
                 self.events.push(WorldEvent::WagesPaid { amount: wages });

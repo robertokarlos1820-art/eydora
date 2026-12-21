@@ -8,7 +8,12 @@ use eydora_content::{
     goods::{TradeGood, ALL_TRADE_GOODS},
     items::ItemSlot,
 };
-use eydora_simulation::{character::Discipline, quests::QuestKind, world_map::WorldMapSim};
+use eydora_simulation::{
+    character::Discipline,
+    quests::QuestKind,
+    troops::{TroopType, ALL_TROOP_TYPES},
+    world_map::WorldMapSim,
+};
 
 use crate::i18n::{
     class_title, format_item_stats, item_name, rarity_color, rarity_label, slot_label, Language,
@@ -50,6 +55,14 @@ pub enum UiAction {
     RecruitTroops,
     RestHeal,
     CloseMarket,
+    // Army Roster (8 types) & Upgrades modal
+    RecruitTroop(TroopType),
+    UpgradeTroop(TroopType),
+    CloseArmy,
+    // Settings & Diagnostics modal
+    ToggleVsync,
+    ToggleLowRes,
+    CloseSettings,
 }
 
 pub fn spawn_loot_modal(
@@ -829,6 +842,265 @@ pub fn spawn_market_quests_modal(
                             });
                     }
                 });
+            });
+        });
+}
+
+pub fn spawn_army_modal(
+    commands: &mut Commands,
+    font: &Handle<Font>,
+    lang: Language,
+    world: &WorldMapSim,
+) {
+    let near_settlement = world.nearby_friendly_settlement().is_some();
+    let roster = &world.player.roster;
+    let text_font = |size: f32| TextFont {
+        font: font.clone(),
+        font_size: size,
+        ..default()
+    };
+
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(56.0),
+                left: Val::Percent(10.0),
+                width: Val::Percent(80.0),
+                padding: UiRect::all(Val::Px(14.0)),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(8.0),
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.96)),
+            BorderColor(Color::srgb(0.32, 0.72, 0.92)),
+            ModalRoot,
+        ))
+        .with_children(|root| {
+            root.spawn(Node {
+                width: Val::Percent(100.0),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|hdr| {
+                hdr.spawn((
+                    Text::new(format!(
+                        "{} ({}/{})  |  {}: {} {}  |  {}: {}{}",
+                        lang.t("АРМИЯ — 8 ТИПОВ СОЛДАТ И ПРОКАЧКА", "ARMY — 8 TROOP TYPES & UPGRADES"),
+                        roster.total(),
+                        world.player.character.max_army_size(),
+                        lang.t("Жалование/день", "Wages/day"),
+                        roster.total_daily_wages(),
+                        lang.t("зол.", "g"),
+                        lang.t("Золото", "Gold"),
+                        world.player.gold,
+                        lang.t("з", "g"),
+                    )),
+                    text_font(15.5),
+                    TextColor(Color::srgb(0.95, 0.88, 0.42)),
+                ));
+                spawn_action_button(
+                    hdr,
+                    font,
+                    lang.t("Закрыть [U]", "Close [U]"),
+                    Color::srgb(0.48, 0.22, 0.22),
+                    UiAction::CloseArmy,
+                );
+            });
+
+            if !near_settlement {
+                root.spawn((
+                    Text::new(lang.t(
+                        "Подойдите к любому поселению Солиса (Solhaven, Oakhaven, Aurenport, Dawn Fort...) для найма и улучшения бойцов.",
+                        "Approach any Solis settlement (Solhaven, Oakhaven, Aurenport, Dawn Fort...) to recruit and upgrade troops.",
+                    )),
+                    text_font(12.5),
+                    TextColor(Color::srgb(0.86, 0.74, 0.42)),
+                ));
+            }
+
+            for kind in ALL_TROOP_TYPES {
+                let st = kind.stats();
+                let count = roster.get(kind);
+                let name = match lang {
+                    Language::Ru => kind.name_ru(),
+                    Language::En => kind.name_en(),
+                };
+                let group_lbl = match (lang, st.squad_group) {
+                    (Language::Ru, 0) => "[1] Пехота",
+                    (Language::Ru, 1) => "[2] Фланг/Конница",
+                    (Language::Ru, _) => "[3] Стрелки/Маги",
+                    (Language::En, 0) => "[1] Infantry",
+                    (Language::En, 1) => "[2] Flank/Cavalry",
+                    (Language::En, _) => "[3] Ranged/Mages",
+                };
+
+                root.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)),
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.11, 0.13, 0.19, 0.95)),
+                ))
+                .with_children(|row| {
+                    row.spawn((
+                        Text::new(format!(
+                            "{name} ({count})  •  {group_lbl}  |  HP {:.0} | {}: {:.0} | {}: {:.1}m | {}/д",
+                            st.max_hp,
+                            lang.t("Урон", "DMG"),
+                            st.damage,
+                            lang.t("Дальн", "Rng"),
+                            st.attack_range,
+                            st.daily_wage,
+                        )),
+                        text_font(13.0),
+                        TextColor(if count > 0 {
+                            Color::srgb(0.92, 0.96, 1.0)
+                        } else {
+                            Color::srgb(0.62, 0.66, 0.72)
+                        }),
+                    ));
+
+                    if near_settlement {
+                        row.spawn(Node {
+                            column_gap: Val::Px(6.0),
+                            ..default()
+                        })
+                        .with_children(|btns| {
+                            spawn_action_button(
+                                btns,
+                                font,
+                                &format!("+1 ({}g)", st.recruit_cost),
+                                Color::srgb(0.18, 0.50, 0.30),
+                                UiAction::RecruitTroop(kind),
+                            );
+                            if let Some(next) = kind.next_upgrade() {
+                                let next_name = match lang {
+                                    Language::Ru => next.name_ru(),
+                                    Language::En => next.name_en(),
+                                };
+                                spawn_action_button(
+                                    btns,
+                                    font,
+                                    &format!("-> {next_name} ({}g)", st.upgrade_cost),
+                                    if count > 0 {
+                                        Color::srgb(0.24, 0.48, 0.78)
+                                    } else {
+                                        Color::srgb(0.22, 0.24, 0.30)
+                                    },
+                                    UiAction::UpgradeTroop(kind),
+                                );
+                            }
+                        });
+                    }
+                });
+            }
+        });
+}
+
+pub fn spawn_settings_modal(
+    commands: &mut Commands,
+    font: &Handle<Font>,
+    lang: Language,
+    fps: f64,
+    frame_ms: f64,
+    vsync: bool,
+    low_res: bool,
+) {
+    let text_font = |size: f32| TextFont {
+        font: font.clone(),
+        font_size: size,
+        ..default()
+    };
+
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(96.0),
+                left: Val::Percent(22.0),
+                width: Val::Percent(56.0),
+                padding: UiRect::all(Val::Px(16.0)),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(10.0),
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.96)),
+            BorderColor(Color::srgb(0.55, 0.65, 0.85)),
+            ModalRoot,
+        ))
+        .with_children(|root| {
+            root.spawn(Node {
+                width: Val::Percent(100.0),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|hdr| {
+                hdr.spawn((
+                    Text::new(lang.t("НАСТРОЙКИ И ДИАГНОСТИКА ПРОИЗВОДИТЕЛЬНОСТИ", "SETTINGS & PERFORMANCE DIAGNOSTICS")),
+                    text_font(16.0),
+                    TextColor(Color::srgb(0.95, 0.88, 0.44)),
+                ));
+                spawn_action_button(
+                    hdr,
+                    font,
+                    lang.t("Закрыть [O]", "Close [O]"),
+                    Color::srgb(0.48, 0.22, 0.22),
+                    UiAction::CloseSettings,
+                );
+            });
+
+            root.spawn((
+                Text::new(format!(
+                    "Low-End First Profile: Survival / Potato (Unlit Vertex Colors, Msaa::Off Fixed)\n\
+                     FPS: {:.1}  |  Frame Time: {:.2} ms  (Target: >= 30 FPS / <= 33.3 ms)\n\
+                     Backend: DX12 (Intel UHD 610 Verified)",
+                    fps, frame_ms
+                )),
+                text_font(13.5),
+                TextColor(Color::srgb(0.45, 0.92, 0.60)),
+            ));
+
+            root.spawn(Node {
+                column_gap: Val::Px(10.0),
+                ..default()
+            })
+            .with_children(|row| {
+                spawn_action_button(
+                    row,
+                    font,
+                    &format!("{}: {} [L]", lang.t("Язык", "Language"), lang.code()),
+                    Color::srgb(0.24, 0.44, 0.72),
+                    UiAction::ToggleLanguage,
+                );
+                spawn_action_button(
+                    row,
+                    font,
+                    &format!(
+                        "VSync: {}",
+                        if vsync { lang.t("ВКЛ", "ON") } else { lang.t("ВЫКЛ", "OFF") }
+                    ),
+                    Color::srgb(0.24, 0.50, 0.42),
+                    UiAction::ToggleVsync,
+                );
+                spawn_action_button(
+                    row,
+                    font,
+                    &format!(
+                        "{}: {}",
+                        lang.t("Разрешение", "Resolution"),
+                        if low_res { "960x540" } else { "1280x720" }
+                    ),
+                    Color::srgb(0.46, 0.36, 0.22),
+                    UiAction::ToggleLowRes,
+                );
             });
         });
 }

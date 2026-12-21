@@ -17,7 +17,7 @@ use eydora_simulation::{
     character::Discipline,
     combat::{ActionKind, CombatEvent, Fighter, FighterInput},
     command::{
-        CommandBattleSim, CommandEvent, Formation, SquadOrder, SquadRole, SquadSelection,
+        CommandBattleSim, CommandEvent, Formation, ProjectileKind, SquadOrder, SquadSelection,
         UnitSide, FIELD_HALF_SIZE,
     },
     save::{SaveGame, DEFAULT_SAVE_PATH},
@@ -25,6 +25,7 @@ use eydora_simulation::{
         DungeonSim, ShardApplication, ShardLocation, WorldClimateState, DUNGEON_HALF_X,
         DUNGEON_HALF_Z,
     },
+    troops::{ArmyRoster, TroopType},
     world_map::{
         BattleOutcome, PendingEncounter, SettlementKind, StateId, WorldEvent, WorldMapSim,
         WORLD_HALF_X, WORLD_HALF_Z,
@@ -35,8 +36,8 @@ use crate::{
     build_merged_box_mesh,
     i18n::{class_title, climate_label, item_name, shard_location_label, Language},
     ui_panels::{
-        load_embedded_cyrillic_font, spawn_inventory_modal, spawn_loot_modal,
-        spawn_market_quests_modal, ModalRoot, UiAction, UiFont,
+        load_embedded_cyrillic_font, spawn_army_modal, spawn_inventory_modal, spawn_loot_modal,
+        spawn_market_quests_modal, spawn_settings_modal, ModalRoot, UiAction, UiFont,
     },
 };
 
@@ -72,6 +73,10 @@ struct CampaignState {
     lang: Language,
     show_character_panel: bool,
     show_market_panel: bool,
+    show_army_panel: bool,
+    show_settings_panel: bool,
+    vsync_enabled: bool,
+    low_res_mode: bool,
     modal_dirty: bool,
     banner_text: String,
     banner_timer: f32,
@@ -112,8 +117,14 @@ struct CampaignAssets {
     hero_shield_mesh: Handle<Mesh>,
     ally_vanguard_mesh: Handle<Mesh>,
     ally_skirmisher_mesh: Handle<Mesh>,
+    ally_cavalry_mesh: Handle<Mesh>,
+    ally_archer_mesh: Handle<Mesh>,
+    ally_mage_mesh: Handle<Mesh>,
     enemy_vanguard_mesh: Handle<Mesh>,
     enemy_skirmisher_mesh: Handle<Mesh>,
+    enemy_archer_mesh: Handle<Mesh>,
+    arrow_mesh: Handle<Mesh>,
+    lightning_orb_mesh: Handle<Mesh>,
     boss_body_mesh: Handle<Mesh>,
     sentinel_body_mesh: Handle<Mesh>,
     banner0_mesh: Handle<Mesh>,
@@ -167,6 +178,8 @@ struct HoldBannerVisual {
 #[derive(Component)]
 struct PulseRingVisual;
 #[derive(Component)]
+struct ProjectileVisual;
+#[derive(Component)]
 struct BossNovaRingVisual;
 #[derive(Component)]
 struct DungeonEnemyRoot {
@@ -210,9 +223,13 @@ pub fn run_prototype_d() {
             lang: Language::Ru,
             show_character_panel: false,
             show_market_panel: false,
+            show_army_panel: false,
+            show_settings_panel: false,
+            vsync_enabled: false,
+            low_res_mode: false,
             modal_dirty: false,
             banner_text:
-                "EYDORA MVP 0.1 — [I] Инвентарь | [T] Рынок и Задания | [L] RU/EN | [F9/F10] Сохр."
+                "EYDORA v0.2 — [I] Инвентарь | [U] Армия (8 типов) | [T] Рынок | [O] Настройки | [L] RU/EN"
                     .to_string(),
             banner_timer: 4.0,
         })
@@ -271,6 +288,7 @@ pub fn run_prototype_d() {
                 step_tactical_battle_sim,
                 sync_battle_hero,
                 sync_battle_units_and_banners,
+                sync_battle_projectiles,
                 update_battle_camera,
                 update_battle_hud,
             )
@@ -563,6 +581,30 @@ fn setup_shared_camera_and_assets(
         [0.24, 0.44, 0.46, 1.0],
         false,
     ));
+    // Mounted Outrider Cavalry (horse + rider!)
+    let ally_cavalry_mesh = meshes.add(build_merged_box_mesh(&[
+        // Horse body & neck/head
+        (Vec3::new(0.0, 0.78, 0.0), Vec3::new(0.62, 0.64, 1.55), [0.46, 0.30, 0.18, 1.0]),
+        (Vec3::new(0.0, 1.24, 0.72), Vec3::new(0.32, 0.56, 0.44), [0.42, 0.27, 0.16, 1.0]),
+        // Rider torso, helmet & lance
+        (Vec3::new(0.0, 1.52, -0.05), Vec3::new(0.48, 0.62, 0.32), [0.20, 0.46, 0.84, 1.0]),
+        (Vec3::new(0.0, 1.98, -0.05), Vec3::new(0.30, 0.32, 0.30), [0.84, 0.70, 0.28, 1.0]),
+        (Vec3::new(0.38, 1.55, 0.55), Vec3::new(0.07, 0.07, 2.20), [0.82, 0.85, 0.90, 1.0]),
+    ]));
+    // Allied Archer / Crossbowman (green-blue tunic + wooden bow)
+    let ally_archer_mesh = meshes.add(build_merged_box_mesh(&[
+        (Vec3::new(0.0, 0.36, 0.0), Vec3::new(0.38, 0.72, 0.26), [0.16, 0.16, 0.14, 1.0]),
+        (Vec3::new(0.0, 1.00, 0.0), Vec3::new(0.46, 0.60, 0.30), [0.18, 0.54, 0.34, 1.0]),
+        (Vec3::new(0.0, 1.48, 0.0), Vec3::new(0.28, 0.30, 0.28), [0.80, 0.66, 0.52, 1.0]),
+        (Vec3::new(0.28, 1.05, 0.32), Vec3::new(0.08, 0.85, 0.14), [0.58, 0.38, 0.18, 1.0]),
+    ]));
+    // Allied Storm Mage (indigo robes + glowing cyan staff!)
+    let ally_mage_mesh = meshes.add(build_merged_box_mesh(&[
+        (Vec3::new(0.0, 0.65, 0.0), Vec3::new(0.48, 1.30, 0.34), [0.24, 0.20, 0.56, 1.0]),
+        (Vec3::new(0.0, 1.48, 0.0), Vec3::new(0.30, 0.32, 0.30), [0.80, 0.66, 0.54, 1.0]),
+        (Vec3::new(0.36, 1.10, 0.20), Vec3::new(0.07, 1.85, 0.07), [0.38, 0.26, 0.16, 1.0]),
+        (Vec3::new(0.36, 2.08, 0.20), Vec3::new(0.22, 0.24, 0.22), [0.26, 0.92, 1.0, 1.0]),
+    ]));
     let enemy_vanguard_mesh = meshes.add(build_soldier_mesh(
         [0.52, 0.16, 0.16, 1.0],
         [0.24, 0.22, 0.24, 1.0],
@@ -573,6 +615,22 @@ fn setup_shared_camera_and_assets(
         [0.28, 0.24, 0.22, 1.0],
         false,
     ));
+    let enemy_archer_mesh = meshes.add(build_merged_box_mesh(&[
+        (Vec3::new(0.0, 0.36, 0.0), Vec3::new(0.38, 0.72, 0.26), [0.16, 0.14, 0.14, 1.0]),
+        (Vec3::new(0.0, 1.00, 0.0), Vec3::new(0.46, 0.60, 0.30), [0.46, 0.18, 0.20, 1.0]),
+        (Vec3::new(0.0, 1.48, 0.0), Vec3::new(0.28, 0.30, 0.28), [0.40, 0.38, 0.40, 1.0]),
+        (Vec3::new(0.28, 1.05, 0.32), Vec3::new(0.08, 0.85, 0.14), [0.36, 0.24, 0.16, 1.0]),
+    ]));
+    let arrow_mesh = meshes.add(build_merged_box_mesh(&[(
+        Vec3::ZERO,
+        Vec3::new(0.08, 0.08, 0.95),
+        [0.95, 0.86, 0.42, 1.0],
+    )]));
+    let lightning_orb_mesh = meshes.add(build_merged_box_mesh(&[(
+        Vec3::ZERO,
+        Vec3::new(0.32, 0.32, 0.32),
+        [0.28, 0.92, 1.0, 1.0],
+    )]));
 
     // Storm Warden Mini-Boss (tall colossus with glowing storm core!)
     let boss_body_mesh = meshes.add(build_merged_box_mesh(&[
@@ -629,8 +687,14 @@ fn setup_shared_camera_and_assets(
         hero_shield_mesh,
         ally_vanguard_mesh,
         ally_skirmisher_mesh,
+        ally_cavalry_mesh,
+        ally_archer_mesh,
+        ally_mage_mesh,
         enemy_vanguard_mesh,
         enemy_skirmisher_mesh,
+        enemy_archer_mesh,
+        arrow_mesh,
+        lightning_orb_mesh,
         boss_body_mesh,
         sentinel_body_mesh,
         banner0_mesh,
@@ -927,6 +991,7 @@ fn spawn_world_map_scene(
 
 fn handle_modal_buttons(
     mut campaign: ResMut<CampaignState>,
+    mut windows: Query<&mut Window>,
     interaction_q: Query<(&Interaction, &UiAction), Changed<Interaction>>,
 ) {
     let lang = campaign.lang;
@@ -1107,6 +1172,58 @@ fn handle_modal_buttons(
                 campaign.show_market_panel = false;
                 campaign.modal_dirty = true;
             }
+            UiAction::RecruitTroop(kind) => {
+                if campaign.world.recruit_troop_type(kind) {
+                    let n = match lang {
+                        Language::Ru => kind.name_ru(),
+                        Language::En => kind.name_en(),
+                    };
+                    campaign.banner_text = format!("{}: {n}", lang.t("Нанят", "Recruited"));
+                    campaign.banner_timer = 1.4;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::UpgradeTroop(from) => {
+                if let Some(promoted) = campaign.world.upgrade_troop_type(from) {
+                    let n = match lang {
+                        Language::Ru => promoted.name_ru(),
+                        Language::En => promoted.name_en(),
+                    };
+                    campaign.banner_text = format!("{}: {n}!", lang.t("Повышен до", "Upgraded to"));
+                    campaign.banner_timer = 1.6;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::CloseArmy => {
+                campaign.show_army_panel = false;
+                campaign.modal_dirty = true;
+            }
+            UiAction::ToggleVsync => {
+                campaign.vsync_enabled = !campaign.vsync_enabled;
+                for mut win in &mut windows {
+                    win.present_mode = if campaign.vsync_enabled {
+                        PresentMode::AutoVsync
+                    } else {
+                        PresentMode::AutoNoVsync
+                    };
+                }
+                campaign.modal_dirty = true;
+            }
+            UiAction::ToggleLowRes => {
+                campaign.low_res_mode = !campaign.low_res_mode;
+                for mut win in &mut windows {
+                    if campaign.low_res_mode {
+                        win.resolution.set(960.0, 540.0);
+                    } else {
+                        win.resolution.set(1280.0, 720.0);
+                    }
+                }
+                campaign.modal_dirty = true;
+            }
+            UiAction::CloseSettings => {
+                campaign.show_settings_panel = false;
+                campaign.modal_dirty = true;
+            }
         }
     }
 }
@@ -1114,6 +1231,7 @@ fn handle_modal_buttons(
 fn rebuild_modal_ui_if_dirty(
     mut commands: Commands,
     mut campaign: ResMut<CampaignState>,
+    diagnostics: Res<DiagnosticsStore>,
     ui_font: Res<UiFont>,
     existing_modals: Query<Entity, With<ModalRoot>>,
 ) {
@@ -1132,6 +1250,26 @@ fn rebuild_modal_ui_if_dirty(
         spawn_inventory_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
     } else if campaign.show_market_panel {
         spawn_market_quests_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
+    } else if campaign.show_army_panel {
+        spawn_army_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
+    } else if campaign.show_settings_panel {
+        let fps = diagnostics
+            .get(&FrameTimeDiagnosticsPlugin::FPS)
+            .and_then(|d| d.smoothed())
+            .unwrap_or(0.0);
+        let ms = diagnostics
+            .get(&FrameTimeDiagnosticsPlugin::FRAME_TIME)
+            .and_then(|d| d.smoothed())
+            .unwrap_or(0.0);
+        spawn_settings_modal(
+            &mut commands,
+            &ui_font.0,
+            campaign.lang,
+            fps,
+            ms,
+            campaign.vsync_enabled,
+            campaign.low_res_mode,
+        );
     }
 }
 
@@ -1190,18 +1328,48 @@ fn update_world_map_sim(
         };
     }
 
-    // MVP 0.1 Character Sheet [I] and Market/Quests [T]
-    if keys.just_pressed(KeyCode::KeyI) || (campaign.show_character_panel && keys.just_pressed(KeyCode::Escape)) {
+    // Modals: [I] Inventory, [T] Market & Quests, [U] Army (8 Troop Types), [O] Settings & Diagnostics
+    if keys.just_pressed(KeyCode::KeyI)
+        || (campaign.show_character_panel && keys.just_pressed(KeyCode::Escape))
+    {
         campaign.show_character_panel = !campaign.show_character_panel;
         if campaign.show_character_panel {
             campaign.show_market_panel = false;
+            campaign.show_army_panel = false;
+            campaign.show_settings_panel = false;
         }
         campaign.modal_dirty = true;
     }
-    if keys.just_pressed(KeyCode::KeyT) || (campaign.show_market_panel && keys.just_pressed(KeyCode::Escape)) {
+    if keys.just_pressed(KeyCode::KeyT)
+        || (campaign.show_market_panel && keys.just_pressed(KeyCode::Escape))
+    {
         campaign.show_market_panel = !campaign.show_market_panel;
         if campaign.show_market_panel {
             campaign.show_character_panel = false;
+            campaign.show_army_panel = false;
+            campaign.show_settings_panel = false;
+        }
+        campaign.modal_dirty = true;
+    }
+    if keys.just_pressed(KeyCode::KeyU)
+        || (campaign.show_army_panel && keys.just_pressed(KeyCode::Escape))
+    {
+        campaign.show_army_panel = !campaign.show_army_panel;
+        if campaign.show_army_panel {
+            campaign.show_character_panel = false;
+            campaign.show_market_panel = false;
+            campaign.show_settings_panel = false;
+        }
+        campaign.modal_dirty = true;
+    }
+    if keys.just_pressed(KeyCode::KeyO)
+        || (campaign.show_settings_panel && keys.just_pressed(KeyCode::Escape))
+    {
+        campaign.show_settings_panel = !campaign.show_settings_panel;
+        if campaign.show_settings_panel {
+            campaign.show_character_panel = false;
+            campaign.show_market_panel = false;
+            campaign.show_army_panel = false;
         }
         campaign.modal_dirty = true;
     }
@@ -1289,8 +1457,12 @@ fn update_world_map_sim(
         campaign.banner_timer = 2.4;
     }
 
-    // Pause global map movement while Inventory or Market modal is open
-    if campaign.show_character_panel || campaign.show_market_panel {
+    // Pause global map movement while any modal is open
+    if campaign.show_character_panel
+        || campaign.show_market_panel
+        || campaign.show_army_panel
+        || campaign.show_settings_panel
+    {
         return;
     }
 
@@ -1414,21 +1586,15 @@ fn update_world_map_sim(
 
     if let Some(enc) = campaign.world.pending_encounter {
         let hero_hp = campaign.world.player.hero_hp;
-        let vanguard = campaign.world.player.vanguard;
-        let skirmishers = campaign.world.player.skirmishers;
+        let ally_roster = campaign.world.player.roster.clone();
+        let enemy_roster = ArmyRoster::enemy_warband(enc.enemy_vanguard, enc.enemy_skirmishers);
         let shard_copy = campaign.world.shard.clone();
         let char_copy = campaign.world.player.character.clone();
         campaign.active_encounter = Some(enc);
         campaign.battle = Some(
-            CommandBattleSim::new_custom(
-                hero_hp,
-                vanguard,
-                skirmishers,
-                enc.enemy_vanguard,
-                enc.enemy_skirmishers,
-            )
-            .with_character(&char_copy)
-            .with_shard(&shard_copy),
+            CommandBattleSim::new_from_rosters(hero_hp, &ally_roster, &enemy_roster)
+                .with_character(&char_copy)
+                .with_shard(&shard_copy),
         );
         campaign.accumulator = 0.0;
         campaign.battle_selection = SquadSelection::All;
@@ -1744,8 +1910,8 @@ fn update_world_hud(
     }
 
     let legend = lang.t(
-        "КАРТА: WASD Движение | [I] Инвентарь | [T] Рынок (10 товаров) и Задания | [L] Язык RU/EN | [F9/F10] Сохр./Загр. | [Space] Пауза | [Tab] 2x\nПОСЕЛЕНИЕ: [T] Рынок/Контракты [F1] Найм [F4] Лечение | ПОДЗЕМЕЛЬЯ (Голубое/Оранжевое): [E] Вход | ОСКОЛОК: [F5-F8]",
-        "MAP: WASD Move | [I] Inventory | [T] Market (10 Goods) & Quests | [L] Lang RU/EN | [F9/F10] Save/Load | [Space] Pause | [Tab] 2x\nSETTLEMENT: [T] Market/Quests [F1] Recruit [F4] Heal | DUNGEONS (Cyan/Orange): [E] Enter | SHARD: [F5-F8]",
+        "КАРТА: WASD | [I] Инвентарь | [U] Армия (8 типов) | [T] Рынок и Задания | [O] Настройки | [L] RU/EN | [F9/F10] Сохр.\nПОСЕЛЕНИЕ: [U] Найм/Улучшение [T] Рынок [F4] Лечение | ПОДЗЕМЕЛЬЯ: [E] Вход | ОСКОЛОК: [F5-F8]",
+        "MAP: WASD | [I] Inventory | [U] Army (8 Types) | [T] Market & Quests | [O] Settings | [L] RU/EN | [F9/F10] Save\nSETTLEMENT: [U] Troops [T] Market [F4] Heal | DUNGEONS: [E] Enter | SHARD: [F5-F8]",
     );
     for mut t in &mut legend_q {
         t.0 = legend.to_string();
@@ -2034,8 +2200,32 @@ fn step_dungeon_sim(
     let mut dodge_pressed = keys.just_pressed(KeyCode::Space)
         || keys.just_pressed(KeyCode::ShiftLeft)
         || keys.just_pressed(KeyCode::ShiftRight);
-    let mut ability_pressed =
-        keys.just_pressed(KeyCode::KeyQ) || keys.just_pressed(KeyCode::KeyE);
+    let mut ability_pressed = keys.just_pressed(KeyCode::KeyQ);
+    let war_cry_pressed = keys.just_pressed(KeyCode::KeyE);
+    let storm_dash_pressed = keys.just_pressed(KeyCode::KeyC);
+
+    if war_cry_pressed {
+        if let Some(battle) = campaign.battle.as_mut() {
+            if battle.trigger_war_cry() {
+                campaign.banner_text = campaign
+                    .lang
+                    .t("БОЕВОЙ КЛИЧ! (+25 Мораль, +35 Вын.)", "WAR CRY! (+25 Morale, +35 Stam)")
+                    .to_string();
+                campaign.banner_timer = 1.4;
+            }
+        }
+    }
+    if storm_dash_pressed {
+        if let Some(battle) = campaign.battle.as_mut() {
+            if battle.trigger_storm_dash() {
+                campaign.banner_text = campaign
+                    .lang
+                    .t("РЫВОК КЛИНКА!", "STORM DASH!")
+                    .to_string();
+                campaign.banner_timer = 1.1;
+            }
+        }
+    }
 
     campaign.accumulator += dt;
     while campaign.accumulator >= FIXED_DT {
@@ -2456,11 +2646,21 @@ fn spawn_tactical_battle_scene(
         });
 
     for (idx, u) in battle.units.iter().enumerate() {
-        let mesh = match (u.side, u.role) {
-            (UnitSide::Ally, SquadRole::Vanguard) => assets.ally_vanguard_mesh.clone(),
-            (UnitSide::Ally, SquadRole::Skirmisher) => assets.ally_skirmisher_mesh.clone(),
-            (UnitSide::Enemy, SquadRole::Vanguard) => assets.enemy_vanguard_mesh.clone(),
-            (UnitSide::Enemy, SquadRole::Skirmisher) => assets.enemy_skirmisher_mesh.clone(),
+        let mesh = match (u.side, u.troop_type) {
+            (UnitSide::Ally, TroopType::OutriderCavalry) => assets.ally_cavalry_mesh.clone(),
+            (UnitSide::Ally, TroopType::Archer | TroopType::Crossbowman) => {
+                assets.ally_archer_mesh.clone()
+            }
+            (UnitSide::Ally, TroopType::StormMage) => assets.ally_mage_mesh.clone(),
+            (UnitSide::Ally, TroopType::Spearman) => assets.ally_skirmisher_mesh.clone(),
+            (UnitSide::Ally, _) => assets.ally_vanguard_mesh.clone(),
+            (UnitSide::Enemy, TroopType::Archer | TroopType::Crossbowman | TroopType::StormMage) => {
+                assets.enemy_archer_mesh.clone()
+            }
+            (UnitSide::Enemy, TroopType::Spearman | TroopType::OutriderCavalry) => {
+                assets.enemy_skirmisher_mesh.clone()
+            }
+            (UnitSide::Enemy, _) => assets.enemy_vanguard_mesh.clone(),
         };
         commands.spawn((
             Mesh3d(mesh),
@@ -2615,23 +2815,29 @@ fn handle_battle_orders_and_exit(
     if retreat_pressed || finish_pressed {
         if let (Some(enc), Some(battle)) = (campaign.active_encounter.take(), campaign.battle.take())
         {
+            let surviving_roster = battle.surviving_roster(UnitSide::Ally);
             let outcome = BattleOutcome {
                 warband_id: enc.warband_id,
                 victory: !retreat_pressed && battle.victory,
                 retreated: retreat_pressed && !battle.battle_over,
                 hero_hp_left: battle.hero.hp,
                 surviving_vanguard: battle.alive_in_squad(0),
-                surviving_skirmishers: battle.alive_in_squad(1),
-                enemy_vanguard_left: battle.alive_in_squad(2),
-                enemy_skirmishers_left: battle.alive_in_squad(3),
+                surviving_skirmishers: battle.alive_in_squad(1) + battle.alive_in_squad(2),
+                enemy_vanguard_left: battle.alive_in_squad(3),
+                enemy_skirmishers_left: battle.alive_in_squad(4) + battle.alive_in_squad(5),
             };
+            if surviving_roster.total() > 0 {
+                campaign.world.player.roster = surviving_roster;
+                campaign.world.sync_roster_summary();
+            }
             campaign.world.apply_battle_outcome(outcome);
+            let lang = campaign.lang;
             campaign.banner_text = if outcome.victory {
-                "RETURNED TO MAP — VICTORY! (+120 GOLD)".to_string()
+                lang.t("ПОБЕДА! (+120 зол.) Выберите добычу!", "VICTORY! (+120g) Choose your loot!").to_string()
             } else if outcome.retreated {
-                "RETREATED TO GLOBAL MAP".to_string()
+                lang.t("Отступление на глобальную карту", "Retreated to Global Map").to_string()
             } else {
-                "DEFEATED — RECOVERED AT SOLHAVEN".to_string()
+                lang.t("Поражение — восстановление в Солхейвене", "Defeated — recovered at Solhaven").to_string()
             };
             campaign.banner_timer = 2.6;
         }
@@ -2644,6 +2850,8 @@ fn handle_battle_orders_and_exit(
     } else if keys.just_pressed(KeyCode::Digit2) {
         campaign.battle_selection = SquadSelection::Squad2;
     } else if keys.just_pressed(KeyCode::Digit3) {
+        campaign.battle_selection = SquadSelection::Squad3;
+    } else if keys.just_pressed(KeyCode::Digit4) {
         campaign.battle_selection = SquadSelection::All;
     }
 
@@ -2725,8 +2933,32 @@ fn step_tactical_battle_sim(
     let mut dodge_pressed = keys.just_pressed(KeyCode::Space)
         || keys.just_pressed(KeyCode::ShiftLeft)
         || keys.just_pressed(KeyCode::ShiftRight);
-    let mut ability_pressed =
-        keys.just_pressed(KeyCode::KeyQ) || keys.just_pressed(KeyCode::KeyE);
+    let mut ability_pressed = keys.just_pressed(KeyCode::KeyQ);
+    let war_cry_pressed = keys.just_pressed(KeyCode::KeyE);
+    let storm_dash_pressed = keys.just_pressed(KeyCode::KeyC);
+
+    if war_cry_pressed {
+        if let Some(battle) = campaign.battle.as_mut() {
+            if battle.trigger_war_cry() {
+                campaign.banner_text = campaign
+                    .lang
+                    .t("БОЕВОЙ КЛИЧ! (+25 Мораль, +35 Вын.)", "WAR CRY! (+25 Morale, +35 Stam)")
+                    .to_string();
+                campaign.banner_timer = 1.4;
+            }
+        }
+    }
+    if storm_dash_pressed {
+        if let Some(battle) = campaign.battle.as_mut() {
+            if battle.trigger_storm_dash() {
+                campaign.banner_text = campaign
+                    .lang
+                    .t("РЫВОК КЛИНКА!", "STORM DASH!")
+                    .to_string();
+                campaign.banner_timer = 1.1;
+            }
+        }
+    }
 
     campaign.accumulator += dt;
     while campaign.accumulator >= FIXED_DT {
@@ -2904,6 +3136,34 @@ fn sync_battle_units_and_banners(
     }
 }
 
+fn sync_battle_projectiles(
+    mut commands: Commands,
+    campaign: Res<CampaignState>,
+    assets: Res<CampaignAssets>,
+    existing: Query<Entity, With<ProjectileVisual>>,
+) {
+    for e in &existing {
+        commands.entity(e).despawn();
+    }
+    let Some(battle) = campaign.battle.as_ref() else {
+        return;
+    };
+    for p in &battle.projectiles {
+        let mesh = match p.kind {
+            ProjectileKind::Lightning => assets.lightning_orb_mesh.clone(),
+            ProjectileKind::Arrow | ProjectileKind::Bolt => assets.arrow_mesh.clone(),
+        };
+        let yaw = p.vel[0].atan2(p.vel[1]);
+        commands.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(assets.normal_mat.clone()),
+            Transform::from_xyz(p.pos[0], 1.15, p.pos[1]).with_rotation(Quat::from_rotation_y(yaw)),
+            ProjectileVisual,
+            BattleSceneEntity,
+        ));
+    }
+}
+
 fn update_battle_camera(
     time: Res<Time>,
     campaign: Res<CampaignState>,
@@ -2977,29 +3237,40 @@ fn update_battle_hud(
         .unwrap_or(0.0);
 
     let h = &battle.hero;
-    let cd = if h.ability_cooldown <= 0.01 {
+    let cd_q = if h.ability_cooldown <= 0.01 {
         lang.t("ГОТОВО", "READY").to_string()
     } else {
         format!("{:.1}s", h.ability_cooldown)
     };
+    let cd_e = if battle.war_cry_cooldown <= 0.01 {
+        lang.t("ГОТОВО", "READY").to_string()
+    } else {
+        format!("{:.1}s", battle.war_cry_cooldown)
+    };
+    let cd_c = if battle.storm_dash_cooldown <= 0.01 {
+        lang.t("ГОТОВО", "READY").to_string()
+    } else {
+        format!("{:.1}s", battle.storm_dash_cooldown)
+    };
 
     let hero_text = format!(
         "{} (FPS: {:.0})\n\
-         {}: {}\n\
          HP: {:.0}/{:.0} | {}: {:.0} | {}: {:.0}\n\
-         {} [Q/E]: {}",
+         [Q] {}: {} | [E] {}: {} | [C] {}: {}",
         lang.t("ТАКТИЧЕСКИЙ БОЙ", "TACTICAL BATTLE"),
         fps,
-        lang.t("Осколок", "Shard"),
-        shard_location_label(lang, campaign.world.shard.location),
         h.hp,
         h.max_hp,
         lang.t("Вын", "Stam"),
         h.stamina,
         lang.t("Энерг", "Energy"),
         h.energy,
-        lang.t("Импульс Осколка", "Shard Pulse"),
-        cd
+        lang.t("Импульс", "Pulse"),
+        cd_q,
+        lang.t("Клич", "WarCry"),
+        cd_e,
+        lang.t("Рывок", "Dash"),
+        cd_c,
     );
     for mut t in &mut hero_q {
         t.0 = hero_text.clone();
@@ -3007,23 +3278,29 @@ fn update_battle_hud(
 
     let sq0 = &battle.squads[0];
     let sq1 = &battle.squads[1];
+    let sq2 = &battle.squads[2];
     let squads_text = format!(
-        "[1] {}: {} | {} | {} | {}: {:.0}%\n\
-         [2] {}: {} | {} | {} | {}: {:.0}%\n\
-         {}: {} | [Backspace] {}",
-        lang.t("Щитоносцы", "Vanguard"),
+        "[1] {}: {} | {} | {} | {:.0}%\n\
+         [2] {}: {} | {} | {} | {:.0}%\n\
+         [3] {}: {} | {} | {} | {:.0}%\n\
+         [4] {} | {}: {} | [Backspace] {}",
+        lang.t("Пехота", "Infantry"),
         battle.alive_in_squad(0),
         sq0.order.as_str(),
         sq0.formation.as_str(),
-        lang.t("Мораль", "Morale"),
         sq0.morale,
-        lang.t("Копейщики", "Skirmish"),
+        lang.t("Конница/Копья", "Cav/Spears"),
         battle.alive_in_squad(1),
         sq1.order.as_str(),
         sq1.formation.as_str(),
-        lang.t("Мораль", "Morale"),
         sq1.morale,
-        lang.t("Врагов живо", "Enemy Alive"),
+        lang.t("Стрелки/Маги", "Ranged/Mages"),
+        battle.alive_in_squad(2),
+        sq2.order.as_str(),
+        sq2.formation.as_str(),
+        sq2.morale,
+        lang.t("Все отряды", "All Squads"),
+        lang.t("Врагов", "Enemies"),
         battle.alive_on_side(UnitSide::Enemy),
         lang.t("Отступить", "Retreat"),
     );
@@ -3040,8 +3317,8 @@ fn update_battle_hud(
     }
 
     let leg = lang.t(
-        "БОЙ: WASD Движение | ЛКМ/J Меч | ПКМ/K Щит | Space Уклонение | Q/E Импульс | [1/2/3] Отряды | [F1-F6] Приказы и строи\nВОЗВРАТ НА КАРТУ: [Enter] после победы (откроется окно добычи!), или [Backspace] для отступления",
-        "BATTLE: WASD Move | LMB/J Sword | RMB/K Shield | Space Dodge | Q/E Pulse | [1/2/3] Squads | [F1-F6] Orders/Formations\nRETURN TO MAP: [Enter] after victory (opens Loot Screen!), or [Backspace] to Retreat",
+        "БОЙ: WASD | ЛКМ/J Меч | ПКМ/K Щит | Space Уклонение | [Q] Импульс [E] Клич [C] Рывок | [1/2/3/4] Отряды | [F1-F6] Приказы/Строй\nВОЗВРАТ: [Enter] после победы (откроется окно добычи!), [Backspace] Отступить",
+        "BATTLE: WASD | LMB/J Sword | RMB/K Shield | Space Dodge | [Q] Pulse [E] WarCry [C] Dash | [1/2/3/4] Squads | [F1-F6] Orders/Formations\nRETURN: [Enter] after victory (opens Loot Screen!), [Backspace] Retreat",
     );
     for mut t in &mut legend_q {
         t.0 = leg.to_string();

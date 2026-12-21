@@ -8,6 +8,7 @@ use crate::{
     character::HeroCharacter,
     combat::{ActionKind, Fighter, FighterInput},
     shard::DivineShard,
+    troops::{ArmyRoster, TroopType, ALL_TROOP_TYPES},
 };
 
 pub const FIELD_HALF_SIZE: f32 = 28.0;
@@ -16,6 +17,7 @@ pub const FIELD_HALF_SIZE: f32 = 28.0;
 pub enum SquadSelection {
     Squad1,
     Squad2,
+    Squad3,
     All,
 }
 
@@ -87,6 +89,24 @@ pub enum UnitSide {
 pub enum SquadRole {
     Vanguard,
     Skirmisher,
+    Ranged,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectileKind {
+    Arrow,
+    Bolt,
+    Lightning,
+}
+
+#[derive(Debug, Clone)]
+pub struct Projectile {
+    pub kind: ProjectileKind,
+    pub side: UnitSide,
+    pub pos: [f32; 2],
+    pub vel: [f32; 2],
+    pub damage: f32,
+    pub ttl: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -142,6 +162,7 @@ pub struct SquadUnit {
     pub slot_index: usize,
     pub side: UnitSide,
     pub role: SquadRole,
+    pub troop_type: TroopType,
     pub pos: [f32; 2],
     pub vel: [f32; 2],
     pub yaw: f32,
@@ -149,6 +170,8 @@ pub struct SquadUnit {
     pub max_hp: f32,
     pub base_damage: f32,
     pub base_speed: f32,
+    pub attack_range: f32,
+    pub base_attack_cd: f32,
     pub attack_cooldown: f32,
     pub attack_anim_timer: f32,
     pub hit_flash_timer: f32,
@@ -156,18 +179,20 @@ pub struct SquadUnit {
 }
 
 impl SquadUnit {
-    fn new(
+    fn new_typed(
         id: EntityId,
         squad_id: usize,
         slot_index: usize,
         side: UnitSide,
-        role: SquadRole,
+        troop_type: TroopType,
         pos: [f32; 2],
         yaw: f32,
     ) -> Self {
-        let (max_hp, base_damage, base_speed) = match role {
-            SquadRole::Vanguard => (80.0, 11.0, 3.6),
-            SquadRole::Skirmisher => (60.0, 14.0, 4.4),
+        let st = troop_type.stats();
+        let role = match st.squad_group {
+            0 => SquadRole::Vanguard,
+            1 => SquadRole::Skirmisher,
+            _ => SquadRole::Ranged,
         };
         Self {
             id,
@@ -175,13 +200,16 @@ impl SquadUnit {
             slot_index,
             side,
             role,
+            troop_type,
             pos,
             vel: [0.0, 0.0],
             yaw,
-            hp: max_hp,
-            max_hp,
-            base_damage,
-            base_speed,
+            hp: st.max_hp,
+            max_hp: st.max_hp,
+            base_damage: st.damage,
+            base_speed: st.speed,
+            attack_range: st.attack_range,
+            base_attack_cd: st.attack_cooldown,
             attack_cooldown: 0.4 + (slot_index as f32) * 0.07,
             attack_anim_timer: 0.0,
             hit_flash_timer: 0.0,
@@ -197,6 +225,8 @@ pub enum CommandEvent {
     HeroBlocked { chip: i32 },
     HeroDodged,
     ShardPulseCast,
+    WarCryCast,
+    StormDashCast,
     SquadRouting { squad_id: usize, side: UnitSide },
     SquadRallied { squad_id: usize, side: UnitSide },
     Victory,
@@ -208,9 +238,13 @@ pub struct CommandBattleSim {
     pub hero: Fighter,
     pub squads: Vec<Squad>,
     pub units: Vec<SquadUnit>,
+    pub projectiles: Vec<Projectile>,
     pub elapsed_secs: f32,
     pub pulse_vfx_timer: f32,
     pub pulse_origin: [f32; 2],
+    pub war_cry_cooldown: f32,
+    pub war_cry_vfx_timer: f32,
+    pub storm_dash_cooldown: f32,
     pub hero_sword_bonus: f32,
     pub hero_pulse_bonus: f32,
     pub hero_pulse_radius: f32,
@@ -234,6 +268,18 @@ impl CommandBattleSim {
         enemy_vanguard: usize,
         enemy_skirmishers: usize,
     ) -> Self {
+        let mut ally = ArmyRoster { counts: [0; 8] };
+        ally.add(TroopType::Shieldbearer, ally_vanguard.min(12));
+        ally.add(TroopType::Spearman, ally_skirmishers.min(12));
+        let enemy = ArmyRoster::enemy_warband(enemy_vanguard.min(12), enemy_skirmishers.min(12));
+        Self::new_from_rosters(hero_hp, &ally, &enemy)
+    }
+
+    pub fn new_from_rosters(
+        hero_hp: f32,
+        ally_roster: &ArmyRoster,
+        enemy_roster: &ArmyRoster,
+    ) -> Self {
         let mut hero = Fighter::new_hero(EntityId(1));
         hero.pos = [0.0, -10.5];
         hero.yaw = 0.0;
@@ -241,63 +287,54 @@ impl CommandBattleSim {
         hero.hp = hero_hp.clamp(20.0, hero.max_hp);
 
         let squads = vec![
-            // Allied Squad 0 (key 1)
-            Squad::new(
-                0,
-                "Vanguard",
-                UnitSide::Ally,
-                SquadRole::Vanguard,
-                [-4.5, -8.0],
-                0.0,
-            ),
-            // Allied Squad 1 (key 2)
-            Squad::new(
-                1,
-                "Skirmishers",
-                UnitSide::Ally,
-                SquadRole::Skirmisher,
-                [4.5, -8.0],
-                0.0,
-            ),
-            // Enemy Squad 2
-            Squad::new(
-                2,
-                "Iron Guard",
-                UnitSide::Enemy,
-                SquadRole::Vanguard,
-                [-4.5, 11.0],
-                std::f32::consts::PI,
-            ),
-            // Enemy Squad 3
-            Squad::new(
-                3,
-                "Raiders",
-                UnitSide::Enemy,
-                SquadRole::Skirmisher,
-                [4.5, 11.0],
-                std::f32::consts::PI,
-            ),
+            // Allied Squads 0, 1, 2
+            Squad::new(0, "Vanguard", UnitSide::Ally, SquadRole::Vanguard, [-4.5, -7.5], 0.0),
+            Squad::new(1, "Cavalry", UnitSide::Ally, SquadRole::Skirmisher, [4.5, -7.5], 0.0),
+            Squad::new(2, "Ranged", UnitSide::Ally, SquadRole::Ranged, [0.0, -12.0], 0.0),
+            // Enemy Squads 3, 4, 5
+            Squad::new(3, "Iron Guard", UnitSide::Enemy, SquadRole::Vanguard, [-4.5, 11.0], std::f32::consts::PI),
+            Squad::new(4, "Raiders", UnitSide::Enemy, SquadRole::Skirmisher, [4.5, 11.0], std::f32::consts::PI),
+            Squad::new(5, "Archers", UnitSide::Enemy, SquadRole::Ranged, [0.0, 15.0], std::f32::consts::PI),
         ];
 
-        let counts = [
-            ally_vanguard.min(12),
-            ally_skirmishers.min(12),
-            enemy_vanguard.min(12),
-            enemy_skirmishers.min(12),
-        ];
-
-        let mut units = Vec::with_capacity(counts.iter().sum());
+        let mut units = Vec::new();
         let mut next_id = 100u64;
-        for (sq_idx, sq) in squads.iter().enumerate() {
-            let count = counts[sq_idx];
-            for slot in 0..count {
-                let pos = formation_slot_world(sq.anchor, sq.facing_yaw, sq.formation, slot, count.max(1));
-                units.push(SquadUnit::new(
+        let mut slot_counters = [0usize; 6];
+
+        for &kind in &ALL_TROOP_TYPES {
+            let group = kind.stats().squad_group;
+            let ally_sq = group;
+            let count_a = ally_roster.get(kind);
+            for _ in 0..count_a {
+                let slot = slot_counters[ally_sq];
+                slot_counters[ally_sq] += 1;
+                let sq = &squads[ally_sq];
+                let pos = formation_slot_world(sq.anchor, sq.facing_yaw, sq.formation, slot, 8);
+                units.push(SquadUnit::new_typed(
                     EntityId(next_id),
-                    sq.id,
+                    ally_sq,
                     slot,
-                    sq.side,
-                    sq.role,
+                    UnitSide::Ally,
+                    kind,
+                    pos,
+                    sq.facing_yaw,
+                ));
+                next_id += 1;
+            }
+
+            let enemy_sq = 3 + group;
+            let count_e = enemy_roster.get(kind);
+            for _ in 0..count_e {
+                let slot = slot_counters[enemy_sq];
+                slot_counters[enemy_sq] += 1;
+                let sq = &squads[enemy_sq];
+                let pos = formation_slot_world(sq.anchor, sq.facing_yaw, sq.formation, slot, 8);
+                units.push(SquadUnit::new_typed(
+                    EntityId(next_id),
+                    enemy_sq,
+                    slot,
+                    UnitSide::Enemy,
+                    kind,
                     pos,
                     sq.facing_yaw,
                 ));
@@ -309,9 +346,13 @@ impl CommandBattleSim {
             hero,
             squads,
             units,
+            projectiles: Vec::new(),
             elapsed_secs: 0.0,
             pulse_vfx_timer: 0.0,
             pulse_origin: [0.0, 0.0],
+            war_cry_cooldown: 0.0,
+            war_cry_vfx_timer: 0.0,
+            storm_dash_cooldown: 0.0,
             hero_sword_bonus: 0.0,
             hero_pulse_bonus: 0.0,
             hero_pulse_radius: 5.0,
@@ -322,6 +363,88 @@ impl CommandBattleSim {
             victory: false,
             events: Vec::new(),
         }
+    }
+
+    pub fn surviving_roster(&self, side: UnitSide) -> ArmyRoster {
+        let mut r = ArmyRoster { counts: [0; 8] };
+        for u in &self.units {
+            if u.alive && u.side == side {
+                r.add(u.troop_type, 1);
+            }
+        }
+        r
+    }
+
+    /// Ability 2 ([E]): War Cry — restores +25 morale to all allied squads, rallies routing allies, +35 stamina.
+    pub fn trigger_war_cry(&mut self) -> bool {
+        if !self.hero.is_alive() || self.war_cry_cooldown > 0.0 || self.hero.energy < 25.0 {
+            return false;
+        }
+        self.hero.energy -= 25.0;
+        self.war_cry_cooldown = 8.0;
+        self.war_cry_vfx_timer = 0.65;
+        self.hero.stamina = (self.hero.stamina + 35.0).min(self.hero.max_stamina);
+        for sq in &mut self.squads {
+            if sq.side == UnitSide::Ally {
+                sq.morale = (sq.morale + 25.0).min(100.0);
+                if sq.routing && sq.morale >= 25.0 {
+                    sq.routing = false;
+                    self.events.push(CommandEvent::SquadRallied {
+                        squad_id: sq.id,
+                        side: sq.side,
+                    });
+                }
+            }
+        }
+        self.events.push(CommandEvent::WarCryCast);
+        true
+    }
+
+    /// Ability 3 ([C]): Storm Dash — surges forward 5.5m cleaving enemies along the path for 34 + sword bonus DMG.
+    pub fn trigger_storm_dash(&mut self) -> bool {
+        if !self.hero.is_alive() || self.storm_dash_cooldown > 0.0 || self.hero.energy < 30.0 {
+            return false;
+        }
+        self.hero.energy -= 30.0;
+        self.storm_dash_cooldown = 5.0;
+        let fwd_x = self.hero.yaw.sin();
+        let fwd_z = self.hero.yaw.cos();
+        let start = self.hero.pos;
+        let dash_dist = 5.5_f32;
+        let end_x = (start[0] + fwd_x * dash_dist).clamp(-FIELD_HALF_SIZE, FIELD_HALF_SIZE);
+        let end_z = (start[1] + fwd_z * dash_dist).clamp(-FIELD_HALF_SIZE, FIELD_HALF_SIZE);
+        let dmg: f32 = 34.0 + self.hero_sword_bonus * 0.8;
+        let mut casualties = [0usize; 6];
+
+        for u in &mut self.units {
+            if !u.alive || u.side != UnitSide::Enemy {
+                continue;
+            }
+            // Distance from enemy to dash segment
+            let vx = u.pos[0] - start[0];
+            let vz = u.pos[1] - start[1];
+            let proj = (vx * fwd_x + vz * fwd_z).clamp(0.0, dash_dist);
+            let cx = start[0] + fwd_x * proj;
+            let cz = start[1] + fwd_z * proj;
+            if (u.pos[0] - cx).hypot(u.pos[1] - cz) <= 2.1 {
+                u.hp = (u.hp - dmg).max(0.0);
+                u.hit_flash_timer = 0.22;
+                if u.hp <= 0.0 {
+                    u.alive = false;
+                    if u.squad_id < casualties.len() {
+                        casualties[u.squad_id] += 1;
+                    }
+                }
+            }
+        }
+        self.hero.pos = [end_x, end_z];
+        for (sq_id, lost) in casualties.iter().enumerate() {
+            if *lost > 0 {
+                self.apply_casualty_morale(sq_id, *lost);
+            }
+        }
+        self.events.push(CommandEvent::StormDashCast);
+        true
     }
 
     pub fn with_shard(mut self, shard: &DivineShard) -> Self {
@@ -405,10 +528,20 @@ impl CommandBattleSim {
         if self.pulse_vfx_timer > 0.0 {
             self.pulse_vfx_timer = (self.pulse_vfx_timer - dt).max(0.0);
         }
+        if self.war_cry_cooldown > 0.0 {
+            self.war_cry_cooldown = (self.war_cry_cooldown - dt).max(0.0);
+        }
+        if self.war_cry_vfx_timer > 0.0 {
+            self.war_cry_vfx_timer = (self.war_cry_vfx_timer - dt).max(0.0);
+        }
+        if self.storm_dash_cooldown > 0.0 {
+            self.storm_dash_cooldown = (self.storm_dash_cooldown - dt).max(0.0);
+        }
 
         self.update_hero(dt, hero_input);
         self.update_squad_anchors(dt);
         self.update_units(dt);
+        self.update_projectiles(dt);
         self.resolve_hero_melee();
         self.resolve_unit_separation();
         self.update_morale_and_victory(dt);
@@ -540,7 +673,7 @@ impl CommandBattleSim {
 
         let pulse_radius = self.hero_pulse_radius;
         let pulse_damage: f32 = 34.0 + self.hero_pulse_bonus;
-        let mut casualties_by_squad = [0usize; 4];
+        let mut casualties_by_squad = [0usize; 6];
 
         for unit in &mut self.units {
             if !unit.alive || unit.side != UnitSide::Enemy {
@@ -601,9 +734,10 @@ impl CommandBattleSim {
         let hero_alive = self.hero.is_alive();
         let squads_snap = self.squads.clone();
 
-        // Collect melee hits to apply after movement
+        // Collect melee hits and spawned projectiles
         let mut unit_damage: Vec<(usize, f32)> = Vec::new();
         let mut hero_hits: Vec<(f32, [f32; 2])> = Vec::new();
+        let mut spawned_projectiles: Vec<Projectile> = Vec::new();
 
         for i in 0..self.units.len() {
             let unit = &mut self.units[i];
@@ -687,8 +821,8 @@ impl CommandBattleSim {
 
             if let Some((target_idx, tpos, d2)) = nearest_target {
                 let dist = d2.sqrt();
-                if dist <= 1.85 {
-                    // Melee attack!
+                if dist <= unit.attack_range {
+                    // Attack (melee or ranged projectile!)
                     let dx = tpos[0] - unit.pos[0];
                     let dz = tpos[1] - unit.pos[1];
                     unit.yaw = dx.atan2(dz);
@@ -696,7 +830,7 @@ impl CommandBattleSim {
                     unit.vel[1] *= (1.0 - 8.0 * dt).max(0.0);
 
                     if unit.attack_cooldown <= 0.0 {
-                        unit.attack_cooldown = 1.15;
+                        unit.attack_cooldown = unit.base_attack_cd;
                         unit.attack_anim_timer = 0.28;
                         let side_dmg_mult = if unit.side == UnitSide::Ally {
                             self.ally_dmg_mult
@@ -704,7 +838,22 @@ impl CommandBattleSim {
                             1.0
                         };
                         let dmg = unit.base_damage * sq.formation.outgoing_damage_mult() * side_dmg_mult;
-                        if target_is_hero {
+                        if unit.troop_type.is_ranged() {
+                            let inv = 1.0 / dist.max(0.001);
+                            let (pkind, pspeed) = match unit.troop_type {
+                                TroopType::Crossbowman => (ProjectileKind::Bolt, 21.0),
+                                TroopType::StormMage => (ProjectileKind::Lightning, 18.0),
+                                _ => (ProjectileKind::Arrow, 17.0),
+                            };
+                            spawned_projectiles.push(Projectile {
+                                kind: pkind,
+                                side: unit.side,
+                                pos: [unit.pos[0] + dx * inv * 0.5, unit.pos[1] + dz * inv * 0.5],
+                                vel: [dx * inv * pspeed, dz * inv * pspeed],
+                                damage: dmg,
+                                ttl: 1.2,
+                            });
+                        } else if target_is_hero {
                             hero_hits.push((dmg, unit.pos));
                         } else {
                             unit_damage.push((target_idx, dmg));
@@ -728,8 +877,10 @@ impl CommandBattleSim {
             clamp_to_field(&mut unit.pos);
         }
 
+        self.projectiles.extend(spawned_projectiles);
+
         // Apply unit-vs-unit damage (respecting defender formation!)
-        let mut casualties = [0usize; 4];
+        let mut casualties = [0usize; 6];
         for (target_idx, raw_dmg) in unit_damage {
             let defender = &mut self.units[target_idx];
             if !defender.alive {
@@ -790,6 +941,70 @@ impl CommandBattleSim {
         }
     }
 
+    fn update_projectiles(&mut self, dt: f32) {
+        let mut casualties = [0usize; 6];
+        let mut keep = Vec::with_capacity(self.projectiles.len());
+
+        for mut p in self.projectiles.drain(..) {
+            p.ttl -= dt;
+            if p.ttl <= 0.0 {
+                continue;
+            }
+            p.pos[0] += p.vel[0] * dt;
+            p.pos[1] += p.vel[1] * dt;
+
+            let mut hit = false;
+            // Check enemy projectile vs hero
+            if p.side == UnitSide::Enemy && self.hero.is_alive() {
+                let d = (self.hero.pos[0] - p.pos[0]).hypot(self.hero.pos[1] - p.pos[1]);
+                if d <= 0.85 {
+                    hit = true;
+                    if !self.hero.is_invulnerable() {
+                        let dmg = if self.hero.blocking { p.damage * 0.25 } else { p.damage };
+                        self.hero.hp = (self.hero.hp - dmg).max(0.0);
+                        self.hero.hit_flash_timer = 0.14;
+                        if self.hero.hp <= 0.0 {
+                            self.hero.action = ActionKind::Dead;
+                        }
+                    }
+                }
+            }
+
+            if !hit {
+                for u in &mut self.units {
+                    if !u.alive || u.side == p.side {
+                        continue;
+                    }
+                    let d = (u.pos[0] - p.pos[0]).hypot(u.pos[1] - p.pos[1]);
+                    if d <= 0.85 {
+                        hit = true;
+                        let mult = self.squads[u.squad_id].formation.incoming_damage_mult();
+                        u.hp = (u.hp - p.damage * mult).max(0.0);
+                        u.hit_flash_timer = 0.14;
+                        if u.hp <= 0.0 {
+                            u.alive = false;
+                            if u.squad_id < casualties.len() {
+                                casualties[u.squad_id] += 1;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+
+            if !hit {
+                keep.push(p);
+            }
+        }
+        self.projectiles = keep;
+
+        for (sq_id, lost) in casualties.iter().enumerate() {
+            if *lost > 0 {
+                self.apply_casualty_morale(sq_id, *lost);
+            }
+        }
+    }
+
     fn resolve_hero_melee(&mut self) {
         if !self.hero.is_alive()
             || self.hero.action != ActionKind::AttackActive
@@ -804,7 +1019,7 @@ impl CommandBattleSim {
         let reach = 2.75;
         let damage: f32 = 28.0 + self.hero_sword_bonus;
         let mut hit_any = false;
-        let mut casualties = [0usize; 4];
+        let mut casualties = [0usize; 6];
 
         for unit in &mut self.units {
             if !unit.alive || unit.side != UnitSide::Enemy {
@@ -960,7 +1175,8 @@ fn matches_selection(squad_id: usize, selection: SquadSelection) -> bool {
     match selection {
         SquadSelection::Squad1 => squad_id == 0,
         SquadSelection::Squad2 => squad_id == 1,
-        SquadSelection::All => squad_id == 0 || squad_id == 1,
+        SquadSelection::Squad3 => squad_id == 2,
+        SquadSelection::All => squad_id <= 2,
     }
 }
 
@@ -1069,9 +1285,33 @@ mod tests {
     #[test]
     fn heavy_casualties_break_squad_morale_into_routing() {
         let mut sim = CommandBattleSim::new();
-        sim.apply_casualty_morale(2, 6);
+        sim.apply_casualty_morale(3, 6);
         sim.step(1.0 / 60.0, FighterInput::default());
-        assert!(sim.squads[2].morale < 20.0);
-        assert!(sim.squads[2].routing);
+        assert!(sim.squads[3].morale < 20.0);
+        assert!(sim.squads[3].routing);
+    }
+
+    #[test]
+    fn war_cry_rallies_routing_allies_and_ranged_units_fire_projectiles() {
+        let ally = ArmyRoster::starting_player_army();
+        let enemy = ArmyRoster::enemy_warband(4, 4);
+        let mut sim = CommandBattleSim::new_from_rosters(140.0, &ally, &enemy);
+        sim.squads[0].morale = 10.0;
+        sim.squads[0].routing = true;
+        assert!(sim.trigger_war_cry());
+        assert!(!sim.squads[0].routing);
+        assert!(sim.squads[0].morale >= 35.0);
+
+        // Charge all squads and verify ranged units spawn projectiles
+        sim.issue_order(SquadSelection::All, SquadOrder::Charge);
+        let mut saw_projectile = false;
+        for _ in 0..180 {
+            sim.step(1.0 / 60.0, FighterInput::default());
+            if !sim.projectiles.is_empty() {
+                saw_projectile = true;
+                break;
+            }
+        }
+        assert!(saw_projectile);
     }
 }
