@@ -1,8 +1,10 @@
 //! Headless, deterministic simulation layer for EYDORA.
 //! Must never depend on Bevy or any rendering crate.
 
+pub mod character;
 pub mod combat;
 pub mod command;
+pub mod save;
 pub mod shard;
 pub mod world_map;
 

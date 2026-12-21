@@ -1,10 +1,12 @@
 //! Core identifiers, reproducible seeds, and shared data types for EYDORA.
 //! Zero rendering dependencies by architectural invariant.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EntityId(pub u64);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SimSeed(pub u64);
 
 impl Default for SimSeed {

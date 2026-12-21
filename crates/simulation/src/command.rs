@@ -5,6 +5,7 @@
 use eydora_core::EntityId;
 
 use crate::{
+    character::HeroCharacter,
     combat::{ActionKind, Fighter, FighterInput},
     shard::DivineShard,
 };
@@ -324,12 +325,23 @@ impl CommandBattleSim {
     }
 
     pub fn with_shard(mut self, shard: &DivineShard) -> Self {
-        self.hero_sword_bonus = shard.hero_sword_bonus_damage();
-        self.hero_pulse_bonus = shard.hero_pulse_bonus_damage();
+        self.hero_sword_bonus += shard.hero_sword_bonus_damage();
+        self.hero_pulse_bonus += shard.hero_pulse_bonus_damage();
         self.hero_pulse_radius = shard.hero_pulse_radius();
-        self.hero_pulse_cd = shard.hero_pulse_cooldown();
-        self.ally_dmg_mult = shard.ally_army_damage_mult();
-        self.ally_spd_mult = shard.ally_army_speed_mult();
+        self.hero_pulse_cd = self.hero_pulse_cd.min(shard.hero_pulse_cooldown());
+        self.ally_dmg_mult *= shard.ally_army_damage_mult();
+        self.ally_spd_mult *= shard.ally_army_speed_mult();
+        self
+    }
+
+    pub fn with_character(mut self, ch: &HeroCharacter) -> Self {
+        self.hero.max_hp = ch.total_max_hp();
+        self.hero.hp = self.hero.hp.clamp(20.0, self.hero.max_hp);
+        self.hero_sword_bonus += ch.total_sword_damage_bonus();
+        self.hero_pulse_bonus += ch.total_pulse_damage_bonus();
+        self.hero_pulse_cd = (self.hero_pulse_cd - ch.total_pulse_cooldown_reduction()).max(1.4);
+        self.ally_dmg_mult *= ch.army_damage_mult();
+        self.ally_spd_mult *= ch.army_speed_mult();
         self
     }
 

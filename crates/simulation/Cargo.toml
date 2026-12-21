@@ -6,3 +6,6 @@ license.workspace = true
 
 [dependencies]
 eydora_core.workspace = true
+eydora_content.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -2,14 +2,19 @@
 //! 2 Cities, 1 Village, 2 States, autonomous Caravan, Enemy Army, battle transitions & return.
 //! Zero rendering dependencies.
 
+use eydora_content::items::roll_loot_item;
 use eydora_core::EntityId;
+use serde::{Deserialize, Serialize};
 
-use crate::shard::{DivineShard, ShardApplication, ShardLocation};
+use crate::{
+    character::HeroCharacter,
+    shard::{DivineShard, ShardApplication, ShardLocation},
+};
 
 pub const WORLD_HALF_X: f32 = 24.0;
 pub const WORLD_HALF_Z: f32 = 16.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StateId {
     KingdomOfSolis,
     IronDominion,
@@ -24,16 +29,16 @@ impl StateId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SettlementKind {
     City,
     Village,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settlement {
     pub id: EntityId,
-    pub name: &'static str,
+    pub name: String,
     pub kind: SettlementKind,
     pub owner: StateId,
     pub pos: [f32; 2],
@@ -42,7 +47,7 @@ pub struct Settlement {
     pub recruit_cost: i32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Caravan {
     pub id: EntityId,
     pub owner: StateId,
@@ -53,10 +58,10 @@ pub struct Caravan {
     pub deliveries_completed: u32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnemyWarband {
     pub id: EntityId,
-    pub name: &'static str,
+    pub name: String,
     pub owner: StateId,
     pub pos: [f32; 2],
     pub yaw: f32,
@@ -68,7 +73,7 @@ pub struct EnemyWarband {
     pub patrol_target_idx: usize,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayerParty {
     pub pos: [f32; 2],
     pub yaw: f32,
@@ -80,6 +85,7 @@ pub struct PlayerParty {
     pub vanguard: usize,
     pub skirmishers: usize,
     pub battles_won: u32,
+    pub character: HeroCharacter,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -103,19 +109,21 @@ pub struct BattleOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorldEvent {
-    CaravanDelivered { settlement_name: &'static str },
+    CaravanDelivered { settlement_name: String },
     Recruited { vanguard: usize, skirmishers: usize, cost: i32 },
     BoughtGrain { price: i32 },
     SoldGrain { price: i32 },
-    RestedAtSettlement { settlement_name: &'static str },
-    EncounterStarted { warband_name: &'static str },
-    WarbandRespawned { warband_name: &'static str },
+    RestedAtSettlement { settlement_name: String },
+    EncounterStarted { warband_name: String },
+    WarbandRespawned { warband_name: String },
     ShardClaimed,
     ShardApplied { choice: ShardApplication },
     StormHuntersSpawned,
+    LootFound { item_name: String },
+    LeveledUp { new_level: u32 },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorldMapSim {
     pub day: u32,
     pub hour: f32,
@@ -129,8 +137,11 @@ pub struct WorldMapSim {
     pub storm_hunter: EnemyWarband,
     pub player: PlayerParty,
     pub encounter_cooldown: f32,
+    #[serde(skip)]
     pub pending_encounter: Option<PendingEncounter>,
+    #[serde(skip)]
     pub pending_dungeon: bool,
+    #[serde(skip)]
     pub events: Vec<WorldEvent>,
 }
 
@@ -140,7 +151,7 @@ impl WorldMapSim {
         let settlements = vec![
             Settlement {
                 id: EntityId(10),
-                name: "Solhaven",
+                name: "Solhaven".to_string(),
                 kind: SettlementKind::City,
                 owner: StateId::KingdomOfSolis,
                 pos: [-14.0, -5.0],
@@ -150,7 +161,7 @@ impl WorldMapSim {
             },
             Settlement {
                 id: EntityId(11),
-                name: "Oakhaven",
+                name: "Oakhaven".to_string(),
                 kind: SettlementKind::Village,
                 owner: StateId::KingdomOfSolis,
                 pos: [-2.5, -10.0],
@@ -160,7 +171,7 @@ impl WorldMapSim {
             },
             Settlement {
                 id: EntityId(12),
-                name: "Ironhold",
+                name: "Ironhold".to_string(),
                 kind: SettlementKind::City,
                 owner: StateId::IronDominion,
                 pos: [14.5, 7.5],
@@ -182,7 +193,7 @@ impl WorldMapSim {
 
         let warband = EnemyWarband {
             id: EntityId(30),
-            name: "Iron Vanguard",
+            name: "Iron Vanguard".to_string(),
             owner: StateId::IronDominion,
             pos: [10.0, 5.0],
             yaw: std::f32::consts::PI,
@@ -196,7 +207,7 @@ impl WorldMapSim {
 
         let storm_hunter = EnemyWarband {
             id: EntityId(31),
-            name: "Storm Hunters",
+            name: "Storm Hunters".to_string(),
             owner: StateId::IronDominion,
             pos: [14.0, -7.0],
             yaw: std::f32::consts::PI,
@@ -208,17 +219,20 @@ impl WorldMapSim {
             patrol_target_idx: 0,
         };
 
+        let character = HeroCharacter::new();
+        let max_hp = character.total_max_hp();
         let player = PlayerParty {
             pos: [-10.5, -5.5],
             yaw: 0.0,
             speed: 5.4,
             gold: 240,
             grain: 4,
-            hero_hp: 140.0,
-            hero_max_hp: 140.0,
+            hero_hp: max_hp,
+            hero_max_hp: max_hp,
             vanguard: 6,
             skirmishers: 6,
             battles_won: 0,
+            character,
         };
 
         Self {
@@ -253,15 +267,34 @@ impl WorldMapSim {
     pub fn complete_dungeon(&mut self, cleared: bool, hero_hp_left: f32) {
         self.pending_dungeon = false;
         self.encounter_cooldown = 2.5;
+        self.sync_hero_max_hp();
         if cleared {
-            self.player.hero_hp = hero_hp_left.max(35.0);
+            self.player.hero_hp = hero_hp_left.clamp(35.0, self.player.hero_max_hp);
             if self.shard.claim_from_dungeon() {
                 self.events.push(WorldEvent::ShardClaimed);
             }
+            let gained = self.player.character.grant_xp(140);
+            if gained > 0 {
+                self.sync_hero_max_hp();
+                self.events.push(WorldEvent::LeveledUp {
+                    new_level: self.player.character.level,
+                });
+            }
+            let loot = roll_loot_item(self.day as u64 * 31 + 777, 2);
+            let loot_name = loot.name.clone();
+            self.player.character.add_item(loot);
+            self.events.push(WorldEvent::LootFound {
+                item_name: loot_name,
+            });
         } else {
-            self.player.hero_hp = hero_hp_left.max(35.0);
+            self.player.hero_hp = hero_hp_left.clamp(35.0, self.player.hero_max_hp);
             self.player.pos = [-8.0, 5.5];
         }
+    }
+
+    pub fn sync_hero_max_hp(&mut self) {
+        self.player.hero_max_hp = self.player.character.total_max_hp();
+        self.player.hero_hp = self.player.hero_hp.min(self.player.hero_max_hp);
     }
 
     /// Applies the unique Divine Shard and mutates the world state accordingly.
@@ -312,12 +345,13 @@ impl WorldMapSim {
             return false;
         };
         let cost = self.settlements[idx].recruit_cost;
-        if self.player.gold < cost || (self.player.vanguard + self.player.skirmishers) >= 20 {
+        let max_cap = self.player.character.max_army_size();
+        if self.player.gold < cost || (self.player.vanguard + self.player.skirmishers) >= max_cap {
             return false;
         }
         self.player.gold -= cost;
-        self.player.vanguard = (self.player.vanguard + 1).min(10);
-        self.player.skirmishers = (self.player.skirmishers + 1).min(10);
+        self.player.vanguard = (self.player.vanguard + 1).min(max_cap / 2);
+        self.player.skirmishers = (self.player.skirmishers + 1).min(max_cap / 2);
         self.events.push(WorldEvent::Recruited {
             vanguard: 1,
             skirmishers: 1,
@@ -358,8 +392,9 @@ impl WorldMapSim {
         let Some(idx) = self.nearby_friendly_settlement() else {
             return false;
         };
+        self.sync_hero_max_hp();
         self.player.hero_hp = self.player.hero_max_hp;
-        let name = self.settlements[idx].name;
+        let name = self.settlements[idx].name.clone();
         self.events.push(WorldEvent::RestedAtSettlement {
             settlement_name: name,
         });
@@ -369,13 +404,31 @@ impl WorldMapSim {
     pub fn apply_battle_outcome(&mut self, outcome: BattleOutcome) {
         self.pending_encounter = None;
         self.encounter_cooldown = 3.0;
+        self.sync_hero_max_hp();
 
         if outcome.victory {
-            self.player.hero_hp = outcome.hero_hp_left.max(25.0);
+            self.player.hero_hp = outcome.hero_hp_left.clamp(25.0, self.player.hero_max_hp);
             self.player.vanguard = outcome.surviving_vanguard;
             self.player.skirmishers = outcome.surviving_skirmishers;
             self.player.gold += 120;
             self.player.battles_won += 1;
+
+            let gained = self.player.character.grant_xp(85);
+            if gained > 0 {
+                self.sync_hero_max_hp();
+                self.events.push(WorldEvent::LeveledUp {
+                    new_level: self.player.character.level,
+                });
+            }
+            let loot = roll_loot_item(
+                self.day as u64 * 97 + self.player.battles_won as u64 * 17,
+                if self.storm_hunter.id == outcome.warband_id { 2 } else { 1 },
+            );
+            let loot_name = loot.name.clone();
+            self.player.character.add_item(loot);
+            self.events.push(WorldEvent::LootFound {
+                item_name: loot_name,
+            });
             if self.warband.id == outcome.warband_id {
                 self.warband.alive = false;
                 self.warband.respawn_timer = 18.0;
@@ -447,7 +500,7 @@ impl WorldMapSim {
             self.caravan.deliveries_completed += 1;
             self.settlements[target_idx].prosperity =
                 (self.settlements[target_idx].prosperity + 2.5).min(100.0);
-            let sname = self.settlements[target_idx].name;
+            let sname = self.settlements[target_idx].name.clone();
             self.events
                 .push(WorldEvent::CaravanDelivered { settlement_name: sname });
             self.caravan.route_index = (self.caravan.route_index + 1) % 2;
@@ -468,7 +521,7 @@ impl WorldMapSim {
                 self.warband.vanguard = 6 + (self.player.battles_won as usize).min(4);
                 self.warband.skirmishers = 6 + (self.player.battles_won as usize).min(4);
                 self.events.push(WorldEvent::WarbandRespawned {
-                    warband_name: self.warband.name,
+                    warband_name: self.warband.name.clone(),
                 });
             }
             return;
@@ -487,7 +540,7 @@ impl WorldMapSim {
                 enemy_skirmishers: self.warband.skirmishers,
             });
             self.events.push(WorldEvent::EncounterStarted {
-                warband_name: self.warband.name,
+                warband_name: self.warband.name.clone(),
             });
             return;
         }
@@ -528,7 +581,7 @@ impl WorldMapSim {
                     enemy_skirmishers: self.storm_hunter.skirmishers,
                 });
                 self.events.push(WorldEvent::EncounterStarted {
-                    warband_name: self.storm_hunter.name,
+                    warband_name: self.storm_hunter.name.clone(),
                 });
                 return;
             }

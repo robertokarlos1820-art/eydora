@@ -3,13 +3,14 @@
 //! A unique Divine Shard can never exist as multiple independent copies simultaneously.
 
 use eydora_core::EntityId;
+use serde::{Deserialize, Serialize};
 
 use crate::combat::{ActionKind, CombatEvent, Fighter, FighterInput};
 
 pub const DUNGEON_HALF_X: f32 = 10.0;
 pub const DUNGEON_HALF_Z: f32 = 13.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ShardApplication {
     AbsorbIntoHero,
     ForgeIntoWeapon,
@@ -17,7 +18,7 @@ pub enum ShardApplication {
     EnshrineInSolhaven,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ShardLocation {
     SealedInDungeon,
     CarriedByPlayer,
@@ -58,25 +59,25 @@ impl WorldClimateState {
 }
 
 /// Unique simulation object representing the Shard of the Storm God.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DivineShard {
     pub id: EntityId,
-    pub name: &'static str,
-    pub deity: &'static str,
+    pub name: String,
+    pub deity: String,
     pub location: ShardLocation,
     pub awakening: f32,
-    pub history: Vec<&'static str>,
+    pub history: Vec<String>,
 }
 
 impl DivineShard {
     pub fn storm_shard() -> Self {
         Self {
             id: EntityId(777),
-            name: "Shard of the Storm God",
-            deity: "Vaelor, Dead God of Storms",
+            name: "Shard of the Storm God".to_string(),
+            deity: "Vaelor, Dead God of Storms".to_string(),
             location: ShardLocation::SealedInDungeon,
             awakening: 15.0,
-            history: vec!["Sealed inside the Sunken Sanctum"],
+            history: vec!["Sealed inside the Sunken Sanctum".to_string()],
         }
     }
 
@@ -86,7 +87,8 @@ impl DivineShard {
         }
         self.location = ShardLocation::CarriedByPlayer;
         self.awakening = 40.0;
-        self.history.push("Claimed from the Storm Warden");
+        self.history
+            .push("Claimed from the Storm Warden".to_string());
         true
     }
 
@@ -100,22 +102,26 @@ impl DivineShard {
             ShardApplication::AbsorbIntoHero => {
                 self.location = ShardLocation::AbsorbedByHero;
                 self.awakening = 100.0;
-                self.history.push("Absorbed by Hero -> Storm Call");
+                self.history
+                    .push("Absorbed by Hero -> Storm Call".to_string());
             }
             ShardApplication::ForgeIntoWeapon => {
                 self.location = ShardLocation::ForgedIntoWeapon;
                 self.awakening = 85.0;
-                self.history.push("Forged into Hero's Sword -> Stormblade");
+                self.history
+                    .push("Forged into Hero's Sword -> Stormblade".to_string());
             }
             ShardApplication::BindToArmy => {
                 self.location = ShardLocation::BoundToArmy;
                 self.awakening = 90.0;
-                self.history.push("Bound to Hero's Army -> Storm Charge");
+                self.history
+                    .push("Bound to Hero's Army -> Storm Charge".to_string());
             }
             ShardApplication::EnshrineInSolhaven => {
                 self.location = ShardLocation::EnshrinedInCity { settlement_idx: 0 };
                 self.awakening = 80.0;
-                self.history.push("Enshrined in Solhaven -> Storm Spire");
+                self.history
+                    .push("Enshrined in Solhaven -> Storm Spire".to_string());
             }
         }
         true

@@ -14,11 +14,13 @@ use bevy::{
 use eydora_content::GraphicsProfileConfig;
 use eydora_core::EntityId;
 use eydora_simulation::{
+    character::Discipline,
     combat::{ActionKind, CombatEvent, Fighter, FighterInput},
     command::{
         CommandBattleSim, CommandEvent, Formation, SquadOrder, SquadRole, SquadSelection,
         UnitSide, FIELD_HALF_SIZE,
     },
+    save::{SaveGame, DEFAULT_SAVE_PATH},
     shard::{
         DungeonSim, ShardApplication, ShardLocation, WorldClimateState, DUNGEON_HALF_X,
         DUNGEON_HALF_Z,
@@ -60,6 +62,7 @@ struct CampaignState {
     accumulator: f32,
     battle_selection: SquadSelection,
     camera_yaw: f32,
+    show_character_panel: bool,
     banner_text: String,
     banner_timer: f32,
 }
@@ -121,6 +124,10 @@ struct WorldHudLeft;
 struct WorldHudRight;
 #[derive(Component)]
 struct WorldBannerText;
+#[derive(Component)]
+struct CharacterOverlayNode;
+#[derive(Component)]
+struct CharacterOverlayText;
 
 // Battle & Dungeon shared markers
 #[derive(Component)]
@@ -182,13 +189,15 @@ pub fn run_prototype_d() {
             accumulator: 0.0,
             battle_selection: SquadSelection::All,
             camera_yaw: 0.0,
-            banner_text: "PROTOTYPE E — DIVINE LEGACY (FIND THE SUNKEN SANCTUM!)".to_string(),
-            banner_timer: 3.0,
+            show_character_panel: false,
+            banner_text: "EYDORA MVP 0.1 — PRESS [I] FOR CHARACTER/GEAR, [F9/F10] SAVE/LOAD"
+                .to_string(),
+            banner_timer: 3.5,
         })
         .add_plugins((
             DefaultPlugins.set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "EYDORA — Prototype E (Divine Legacy, Dungeon & Global Map)".into(),
+                    title: "EYDORA — MVP 0.1 (Exile Lands: RPG, Squads, Shards & Save/Load)".into(),
                     resolution: WindowResolution::new(
                         config.default_window_width,
                         config.default_window_height,
@@ -795,6 +804,34 @@ fn spawn_world_map_scene(
             ));
         });
 
+    // Character & Inventory Overlay (toggled with [I])
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(130.0),
+                left: Val::Percent(22.0),
+                width: Val::Percent(56.0),
+                padding: UiRect::all(Val::Px(14.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.04, 0.05, 0.09, 0.93)),
+            Visibility::Hidden,
+            CharacterOverlayNode,
+            WorldSceneEntity,
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                Text::new("CHARACTER & INVENTORY"),
+                TextFont {
+                    font_size: 13.5,
+                    ..default()
+                },
+                TextColor(Color::srgb(0.94, 0.96, 1.0)),
+                CharacterOverlayText,
+            ));
+        });
+
     // Bottom legend
     commands
         .spawn((
@@ -811,8 +848,8 @@ fn spawn_world_map_scene(
         .with_children(|parent| {
             parent.spawn((
                 Text::new(
-                    "GLOBAL MAP: WASD Move | Space: Pause | Tab: 1x/2x | Cyan Ruin North = Sunken Sanctum ([E] Enter Dungeon)\n\
-                     SETTLEMENT: [F1] Recruit [F2] Buy [F3] Sell [F4] Heal  |  SHARD (when carried): [F5] Absorb [F6] Forge Sword [F7] Bind Army [F8] Enshrine Solhaven",
+                    "MVP 0.1: WASD Move | [I] Character/Inventory | [7/8/9] Train Warrior/Stormbringer/Warlord | [G] Equip Best | [H] Heal Potion | [F9] Save | [F10] Load\n\
+                     SETTLEMENT: [F1] Recruit [F2] Buy [F3] Sell [F4] Heal | SANCTUM: [E] Enter | SHARD: [F5] Absorb [F6] Forge [F7] Army [F8] Solhaven",
                 ),
                 TextFont {
                     font_size: 12.0,
@@ -851,6 +888,78 @@ fn update_world_map_sim(
         } else {
             1.0
         };
+    }
+
+    // MVP 0.1 Character Sheet, Disciplines, Equipment, Potions, Quick Save/Load
+    if keys.just_pressed(KeyCode::KeyI) {
+        campaign.show_character_panel = !campaign.show_character_panel;
+    }
+    if keys.just_pressed(KeyCode::Digit7)
+        && campaign.world.player.character.train_discipline(Discipline::Warrior)
+    {
+        campaign.world.sync_hero_max_hp();
+        let title = campaign.world.player.character.class_title();
+        campaign.banner_text = format!("TRAINED WARRIOR! Class: {title}");
+        campaign.banner_timer = 2.2;
+    }
+    if keys.just_pressed(KeyCode::Digit8)
+        && campaign
+            .world
+            .player
+            .character
+            .train_discipline(Discipline::Stormbringer)
+    {
+        let title = campaign.world.player.character.class_title();
+        campaign.banner_text = format!("TRAINED STORMBRINGER! Class: {title}");
+        campaign.banner_timer = 2.2;
+    }
+    if keys.just_pressed(KeyCode::Digit9)
+        && campaign.world.player.character.train_discipline(Discipline::Warlord)
+    {
+        let title = campaign.world.player.character.class_title();
+        campaign.banner_text = format!("TRAINED WARLORD! Class: {title}");
+        campaign.banner_timer = 2.2;
+    }
+    if keys.just_pressed(KeyCode::KeyG) {
+        let swapped = campaign.world.player.character.equip_best_gear();
+        campaign.world.sync_hero_max_hp();
+        campaign.banner_text = if swapped > 0 {
+            format!("EQUIPPED {swapped} STRONGER ITEM(S)!")
+        } else {
+            "ALREADY WEARING BEST GEAR".to_string()
+        };
+        campaign.banner_timer = 1.8;
+    }
+    if keys.just_pressed(KeyCode::KeyH) {
+        if let Some((item_name, heal)) = campaign.world.player.character.consume_healing_item() {
+            campaign.world.player.hero_hp =
+                (campaign.world.player.hero_hp + heal).min(campaign.world.player.hero_max_hp);
+            campaign.banner_text = format!("USED {item_name} (+{heal:.0} HP)");
+        } else {
+            campaign.banner_text = "NO HEALING POTIONS IN INVENTORY".to_string();
+        }
+        campaign.banner_timer = 1.6;
+    }
+    if keys.just_pressed(KeyCode::F9) {
+        let save = SaveGame::from_world(&campaign.world);
+        campaign.banner_text = match save.save_to_file(DEFAULT_SAVE_PATH) {
+            Ok(()) => format!("GAME SAVED -> {DEFAULT_SAVE_PATH}"),
+            Err(e) => format!("SAVE FAILED: {e}"),
+        };
+        campaign.banner_timer = 2.2;
+    }
+    if keys.just_pressed(KeyCode::F10) {
+        campaign.banner_text = match SaveGame::load_from_file(DEFAULT_SAVE_PATH) {
+            Ok(loaded) => {
+                campaign.world = loaded.world;
+                format!(
+                    "GAME LOADED (Day {}, Lv.{})",
+                    campaign.world.day, campaign.world.player.character.level
+                )
+            }
+            Err(e) => format!("LOAD FAILED: {e}"),
+        };
+        campaign.banner_timer = 2.4;
     }
 
     // Enter Sunken Sanctum Dungeon when near the cyan ruin!
@@ -954,6 +1063,14 @@ fn update_world_map_sim(
                 campaign.banner_text = format!("ENGAGED {warband_name}! ENTERING 3D BATTLE...");
                 campaign.banner_timer = 2.0;
             }
+            WorldEvent::LootFound { item_name } => {
+                campaign.banner_text = format!("LOOT FOUND: {item_name}! Press [I] / [G]");
+                campaign.banner_timer = 2.8;
+            }
+            WorldEvent::LeveledUp { new_level } => {
+                campaign.banner_text = format!("LEVEL UP! Lv.{new_level} (+1 Skill Point — [7/8/9])");
+                campaign.banner_timer = 3.0;
+            }
             _ => {}
         }
     }
@@ -963,6 +1080,7 @@ fn update_world_map_sim(
         let vanguard = campaign.world.player.vanguard;
         let skirmishers = campaign.world.player.skirmishers;
         let shard_copy = campaign.world.shard.clone();
+        let char_copy = campaign.world.player.character.clone();
         campaign.active_encounter = Some(enc);
         campaign.battle = Some(
             CommandBattleSim::new_custom(
@@ -972,6 +1090,7 @@ fn update_world_map_sim(
                 enc.enemy_vanguard,
                 enc.enemy_skirmishers,
             )
+            .with_character(&char_copy)
             .with_shard(&shard_copy),
         );
         campaign.accumulator = 0.0;
@@ -1087,9 +1206,43 @@ fn update_world_camera(
 fn update_world_hud(
     diagnostics: Res<DiagnosticsStore>,
     campaign: Res<CampaignState>,
-    mut left_q: Query<&mut Text, (With<WorldHudLeft>, Without<WorldHudRight>, Without<WorldBannerText>)>,
-    mut right_q: Query<&mut Text, (With<WorldHudRight>, Without<WorldHudLeft>, Without<WorldBannerText>)>,
-    mut banner_q: Query<&mut Text, (With<WorldBannerText>, Without<WorldHudLeft>, Without<WorldHudRight>)>,
+    mut left_q: Query<
+        &mut Text,
+        (
+            With<WorldHudLeft>,
+            Without<WorldHudRight>,
+            Without<WorldBannerText>,
+            Without<CharacterOverlayText>,
+        ),
+    >,
+    mut right_q: Query<
+        &mut Text,
+        (
+            With<WorldHudRight>,
+            Without<WorldHudLeft>,
+            Without<WorldBannerText>,
+            Without<CharacterOverlayText>,
+        ),
+    >,
+    mut banner_q: Query<
+        &mut Text,
+        (
+            With<WorldBannerText>,
+            Without<WorldHudLeft>,
+            Without<WorldHudRight>,
+            Without<CharacterOverlayText>,
+        ),
+    >,
+    mut overlay_vis_q: Query<&mut Visibility, With<CharacterOverlayNode>>,
+    mut overlay_text_q: Query<
+        &mut Text,
+        (
+            With<CharacterOverlayText>,
+            Without<WorldHudLeft>,
+            Without<WorldHudRight>,
+            Without<WorldBannerText>,
+        ),
+    >,
 ) {
     let fps = diagnostics
         .get(&FrameTimeDiagnosticsPlugin::FPS)
@@ -1098,6 +1251,7 @@ fn update_world_hud(
 
     let w = &campaign.world;
     let p = &w.player;
+    let ch = &p.character;
     let speed_str = if w.paused {
         "PAUSED"
     } else if w.time_scale > 1.5 {
@@ -1107,23 +1261,29 @@ fn update_world_hud(
     };
 
     let left_text = format!(
-        "EYDORA — Prototype E (Divine Legacy)\n\
+        "EYDORA — MVP 0.1 (Exile Lands)\n\
          FPS: {:.0}  |  Day {}, {:02.0}:00 [{}]\n\
-         World Climate: {}\n\
-         Gold: {}  |  Grain: {}  |  Wins: {}\n\
-         Hero HP: {:.0}/{:.0}  |  Army: {}V + {}S",
+         Hero: Lv.{} {} (XP {}/{}, SP: {})\n\
+         HP: {:.0}/{:.0} | Gold: {} | Grain: {} | Bag: {}\n\
+         Army: {}V + {}S (Max {}) | Climate: {}",
         fps,
         w.day,
         w.hour.floor(),
         speed_str,
-        w.shard.climate_state().label(),
-        p.gold,
-        p.grain,
-        p.battles_won,
+        ch.level,
+        ch.class_title(),
+        ch.xp,
+        ch.xp_for_next_level(),
+        ch.skill_points,
         p.hero_hp,
         p.hero_max_hp,
+        p.gold,
+        p.grain,
+        ch.inventory.len(),
         p.vanguard,
         p.skirmishers,
+        ch.max_army_size(),
+        w.shard.climate_state().label(),
     );
     for mut t in &mut left_q {
         t.0 = left_text.clone();
@@ -1177,6 +1337,79 @@ fn update_world_hud(
         } else {
             String::new()
         };
+    }
+
+    // Character & Inventory overlay
+    for mut vis in &mut overlay_vis_q {
+        *vis = if campaign.show_character_panel {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+
+    if campaign.show_character_panel {
+        let weapon = ch
+            .equipped_weapon
+            .as_ref()
+            .map_or("None".to_string(), |i| {
+                format!("{} [{}] (+{} DMG)", i.name, i.rarity.label(), i.damage_bonus)
+            });
+        let armor = ch
+            .equipped_armor
+            .as_ref()
+            .map_or("None".to_string(), |i| {
+                format!("{} [{}] (+{} HP)", i.name, i.rarity.label(), i.max_hp_bonus)
+            });
+        let shield = ch
+            .equipped_shield
+            .as_ref()
+            .map_or("None".to_string(), |i| {
+                format!("{} [{}] (+{} HP)", i.name, i.rarity.label(), i.max_hp_bonus)
+            });
+        let bag_preview: String = if ch.inventory.is_empty() {
+            "  (empty)".to_string()
+        } else {
+            ch.inventory
+                .iter()
+                .take(8)
+                .map(|i| format!("  - {} [{}] (Power {}, Heal {})", i.name, i.rarity.label(), i.power_score(), i.heal_amount))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        let overlay_text = format!(
+            "=== CHARACTER & INVENTORY ([I] Close) ===\n\
+             Level {} {}  |  XP: {}/{}  |  Skill Points: {}\n\
+             DISCIPLINES: [7] Warrior: {}  |  [8] Stormbringer: {}  |  [9] Warlord: {}\n\
+             COMBAT BONUSES: Sword +{:.0} DMG | Pulse +{:.0} DMG | Army ATK x{:.2} | Max Army {}\n\
+             EQUIPPED:\n\
+               Weapon: {}\n\
+               Armor:  {}\n\
+               Shield: {}\n\
+             INVENTORY ({} items — [G] Equip Best, [H] Use Healing Potion):\n\
+             {}",
+            ch.level,
+            ch.class_title(),
+            ch.xp,
+            ch.xp_for_next_level(),
+            ch.skill_points,
+            ch.warrior_rank,
+            ch.stormbringer_rank,
+            ch.warlord_rank,
+            ch.total_sword_damage_bonus(),
+            ch.total_pulse_damage_bonus(),
+            ch.army_damage_mult(),
+            ch.max_army_size(),
+            weapon,
+            armor,
+            shield,
+            ch.inventory.len(),
+            bag_preview,
+        );
+        for mut t in &mut overlay_text_q {
+            t.0 = overlay_text.clone();
+        }
     }
 }
 
