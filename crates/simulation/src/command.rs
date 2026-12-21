@@ -163,6 +163,7 @@ pub struct SquadUnit {
     pub side: UnitSide,
     pub role: SquadRole,
     pub troop_type: TroopType,
+    pub is_colossus_boss: bool,
     pub pos: [f32; 2],
     pub vel: [f32; 2],
     pub yaw: f32,
@@ -201,6 +202,7 @@ impl SquadUnit {
             side,
             role,
             troop_type,
+            is_colossus_boss: false,
             pos,
             vel: [0.0, 0.0],
             yaw,
@@ -363,6 +365,39 @@ impl CommandBattleSim {
             victory: false,
             events: Vec::new(),
         }
+    }
+
+    /// Spawns a World Boss battle featuring the giant Stone Colossus (650 HP) + stone escorts!
+    pub fn new_colossus_battle(hero_hp: f32, ally_roster: &ArmyRoster) -> Self {
+        let mut escorts = ArmyRoster { counts: [0; 8] };
+        escorts.add(TroopType::Shieldbearer, 3);
+        escorts.add(TroopType::Archer, 2);
+        let mut sim = Self::new_from_rosters(hero_hp, ally_roster, &escorts);
+
+        // Spawn the Giant Stone Colossus Boss at center-north of the battlefield!
+        sim.units.push(SquadUnit {
+            id: EntityId(999),
+            squad_id: 3,
+            slot_index: 0,
+            side: UnitSide::Enemy,
+            role: SquadRole::Vanguard,
+            troop_type: TroopType::VanguardKnight,
+            is_colossus_boss: true,
+            pos: [0.0, 12.5],
+            vel: [0.0, 0.0],
+            yaw: std::f32::consts::PI,
+            hp: 650.0,
+            max_hp: 650.0,
+            base_damage: 32.0,
+            base_speed: 2.5,
+            attack_range: 3.1,
+            base_attack_cd: 1.55,
+            attack_cooldown: 1.0,
+            attack_anim_timer: 0.0,
+            hit_flash_timer: 0.0,
+            alive: true,
+        });
+        sim
     }
 
     pub fn surviving_roster(&self, side: UnitSide) -> ArmyRoster {
@@ -1313,5 +1348,14 @@ mod tests {
             }
         }
         assert!(saw_projectile);
+    }
+
+    #[test]
+    fn colossus_battle_spawns_giant_boss_unit() {
+        let ally = ArmyRoster::starting_player_army();
+        let sim = CommandBattleSim::new_colossus_battle(140.0, &ally);
+        let boss = sim.units.iter().find(|u| u.is_colossus_boss).expect("colossus boss must exist");
+        assert_eq!(boss.max_hp, 650.0);
+        assert_eq!(boss.side, UnitSide::Enemy);
     }
 }

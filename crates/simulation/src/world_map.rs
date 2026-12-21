@@ -118,6 +118,7 @@ pub struct PendingEncounter {
     pub warband_id: EntityId,
     pub enemy_vanguard: usize,
     pub enemy_skirmishers: usize,
+    pub is_colossus: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -876,6 +877,7 @@ impl WorldMapSim {
                 warband_id: self.warband.id,
                 enemy_vanguard: self.warband.vanguard,
                 enemy_skirmishers: self.warband.skirmishers,
+                is_colossus: false,
             });
             self.events.push(WorldEvent::EncounterStarted {
                 warband_name: self.warband.name.clone(),
@@ -917,6 +919,7 @@ impl WorldMapSim {
                     warband_id: self.storm_hunter.id,
                     enemy_vanguard: self.storm_hunter.vanguard,
                     enemy_skirmishers: self.storm_hunter.skirmishers,
+                    is_colossus: false,
                 });
                 self.events.push(WorldEvent::EncounterStarted {
                     warband_name: self.storm_hunter.name.clone(),
@@ -949,6 +952,7 @@ impl WorldMapSim {
                     warband_id: self.world_monster.id,
                     enemy_vanguard: self.world_monster.vanguard,
                     enemy_skirmishers: self.world_monster.skirmishers,
+                    is_colossus: true,
                 });
                 self.events.push(WorldEvent::EncounterStarted {
                     warband_name: self.world_monster.name.clone(),
