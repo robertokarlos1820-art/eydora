@@ -941,7 +941,7 @@ fn handle_menu_buttons(
             UiAction::MenuContinue => {
                 if let Ok(save) = SaveGame::load_from_file(DEFAULT_SAVE_PATH) {
                     sfx.play(&mut commands, &sfx.victory_fanfare, 0.55);
-                    campaign.world = save.into_world();
+                    campaign.world = save.world;
                     campaign.show_character_panel = false;
                     campaign.show_market_panel = false;
                     campaign.show_army_panel = false;
