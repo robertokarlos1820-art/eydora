@@ -4,6 +4,8 @@
 
 use eydora_core::EntityId;
 
+use crate::shard::{DivineShard, ShardApplication, ShardLocation};
+
 pub const WORLD_HALF_X: f32 = 24.0;
 pub const WORLD_HALF_Z: f32 = 16.0;
 
@@ -108,6 +110,9 @@ pub enum WorldEvent {
     RestedAtSettlement { settlement_name: &'static str },
     EncounterStarted { warband_name: &'static str },
     WarbandRespawned { warband_name: &'static str },
+    ShardClaimed,
+    ShardApplied { choice: ShardApplication },
+    StormHuntersSpawned,
 }
 
 #[derive(Debug, Clone)]
@@ -117,11 +122,15 @@ pub struct WorldMapSim {
     pub paused: bool,
     pub time_scale: f32,
     pub settlements: Vec<Settlement>,
+    pub sanctum_pos: [f32; 2],
+    pub shard: DivineShard,
     pub caravan: Caravan,
     pub warband: EnemyWarband,
+    pub storm_hunter: EnemyWarband,
     pub player: PlayerParty,
     pub encounter_cooldown: f32,
     pub pending_encounter: Option<PendingEncounter>,
+    pub pending_dungeon: bool,
     pub events: Vec<WorldEvent>,
 }
 
@@ -185,6 +194,20 @@ impl WorldMapSim {
             patrol_target_idx: 0,
         };
 
+        let storm_hunter = EnemyWarband {
+            id: EntityId(31),
+            name: "Storm Hunters",
+            owner: StateId::IronDominion,
+            pos: [14.0, -7.0],
+            yaw: std::f32::consts::PI,
+            vanguard: 5,
+            skirmishers: 7,
+            speed: 4.1,
+            alive: false,
+            respawn_timer: 0.0,
+            patrol_target_idx: 0,
+        };
+
         let player = PlayerParty {
             pos: [-10.5, -5.5],
             yaw: 0.0,
@@ -204,13 +227,67 @@ impl WorldMapSim {
             paused: false,
             time_scale: 1.0,
             settlements,
+            sanctum_pos: [-5.5, 8.5],
+            shard: DivineShard::storm_shard(),
             caravan,
             warband,
+            storm_hunter,
             player,
             encounter_cooldown: 0.0,
             pending_encounter: None,
+            pending_dungeon: false,
             events: Vec::new(),
         }
+    }
+
+    pub fn is_near_sanctum(&self) -> bool {
+        let d = (self.sanctum_pos[0] - self.player.pos[0])
+            .hypot(self.sanctum_pos[1] - self.player.pos[1]);
+        d <= 3.2
+    }
+
+    pub fn can_enter_dungeon(&self) -> bool {
+        self.shard.location == ShardLocation::SealedInDungeon && self.is_near_sanctum()
+    }
+
+    pub fn complete_dungeon(&mut self, cleared: bool, hero_hp_left: f32) {
+        self.pending_dungeon = false;
+        self.encounter_cooldown = 2.5;
+        if cleared {
+            self.player.hero_hp = hero_hp_left.max(35.0);
+            if self.shard.claim_from_dungeon() {
+                self.events.push(WorldEvent::ShardClaimed);
+            }
+        } else {
+            self.player.hero_hp = hero_hp_left.max(35.0);
+            self.player.pos = [-8.0, 5.5];
+        }
+    }
+
+    /// Applies the unique Divine Shard and mutates the world state accordingly.
+    pub fn apply_shard_choice(&mut self, choice: ShardApplication) -> bool {
+        if !self.shard.apply(choice) {
+            return false;
+        }
+        self.events.push(WorldEvent::ShardApplied { choice });
+
+        match choice {
+            ShardApplication::EnshrineInSolhaven => {
+                // Solhaven gains Storm Spire: prosperity 100, cheaper recruitment, richer market
+                self.settlements[0].prosperity = 100.0;
+                self.settlements[0].recruit_cost = 25;
+                self.settlements[0].grain_price = 32;
+            }
+            ShardApplication::AbsorbIntoHero
+            | ShardApplication::ForgeIntoWeapon
+            | ShardApplication::BindToArmy => {
+                // Consequence of awakening the Shard: Storm Hunters enter the world!
+                self.storm_hunter.alive = true;
+                self.storm_hunter.pos = [14.0, -7.5];
+                self.events.push(WorldEvent::StormHuntersSpawned);
+            }
+        }
+        true
     }
 
     /// Returns index of nearest friendly settlement if player is within interaction radius.
@@ -302,6 +379,10 @@ impl WorldMapSim {
             if self.warband.id == outcome.warband_id {
                 self.warband.alive = false;
                 self.warband.respawn_timer = 18.0;
+            } else if self.storm_hunter.id == outcome.warband_id {
+                self.storm_hunter.alive = false;
+                self.storm_hunter.respawn_timer = 26.0;
+                self.player.gold += 80; // extra bounty for defeating Storm Hunters
             }
         } else if outcome.retreated {
             self.player.hero_hp = outcome.hero_hp_left.max(20.0);
@@ -310,6 +391,9 @@ impl WorldMapSim {
             if self.warband.id == outcome.warband_id {
                 self.warband.vanguard = outcome.enemy_vanguard_left.max(1);
                 self.warband.skirmishers = outcome.enemy_skirmishers_left.max(1);
+            } else if self.storm_hunter.id == outcome.warband_id {
+                self.storm_hunter.vanguard = outcome.enemy_vanguard_left.max(1);
+                self.storm_hunter.skirmishers = outcome.enemy_skirmishers_left.max(1);
             }
             // Push player slightly back toward Solhaven
             self.player.pos[0] = (self.player.pos[0] - 3.5).clamp(-WORLD_HALF_X, WORLD_HALF_X);
@@ -431,6 +515,38 @@ impl WorldMapSim {
             self.warband.pos[1] += nz * self.warband.speed * sim_dt;
             self.warband.yaw = nx.atan2(nz);
         }
+
+        // 4. Storm Hunters (world consequence when Shard is awakened by player)
+        if self.storm_hunter.alive {
+            let hdx = self.player.pos[0] - self.storm_hunter.pos[0];
+            let hdz = self.player.pos[1] - self.storm_hunter.pos[1];
+            let hdist = hdx.hypot(hdz);
+            if hdist <= 1.9 && self.encounter_cooldown <= 0.0 && !player_in_city {
+                self.pending_encounter = Some(PendingEncounter {
+                    warband_id: self.storm_hunter.id,
+                    enemy_vanguard: self.storm_hunter.vanguard,
+                    enemy_skirmishers: self.storm_hunter.skirmishers,
+                });
+                self.events.push(WorldEvent::EncounterStarted {
+                    warband_name: self.storm_hunter.name,
+                });
+                return;
+            }
+            if hdist > 0.2 && !player_in_city {
+                let nx = hdx / hdist;
+                let nz = hdz / hdist;
+                self.storm_hunter.pos[0] += nx * self.storm_hunter.speed * sim_dt;
+                self.storm_hunter.pos[1] += nz * self.storm_hunter.speed * sim_dt;
+                self.storm_hunter.yaw = nx.atan2(nz);
+            }
+        } else if self.shard.triggers_storm_hunters() && self.storm_hunter.respawn_timer > 0.0 {
+            self.storm_hunter.respawn_timer -= sim_dt;
+            if self.storm_hunter.respawn_timer <= 0.0 {
+                self.storm_hunter.alive = true;
+                self.storm_hunter.pos = [14.0, -7.5];
+                self.events.push(WorldEvent::StormHuntersSpawned);
+            }
+        }
     }
 }
 
@@ -496,5 +612,22 @@ mod tests {
         assert_eq!(world.player.gold, gold_before + 120);
         assert_eq!(world.player.vanguard, 5);
         assert_eq!(world.player.skirmishers, 4);
+    }
+
+    #[test]
+    fn shard_application_mutates_world_state_and_spawns_consequences() {
+        let mut world_city = WorldMapSim::new();
+        world_city.complete_dungeon(true, 120.0);
+        assert!(world_city.apply_shard_choice(ShardApplication::EnshrineInSolhaven));
+        assert_eq!(world_city.settlements[0].prosperity, 100.0);
+        assert_eq!(world_city.settlements[0].recruit_cost, 25);
+        assert!(!world_city.storm_hunter.alive);
+
+        let mut world_hero = WorldMapSim::new();
+        world_hero.complete_dungeon(true, 120.0);
+        assert!(world_hero.apply_shard_choice(ShardApplication::AbsorbIntoHero));
+        assert!(world_hero.storm_hunter.alive);
+        // Enforced uniqueness: cannot also apply a second time
+        assert!(!world_hero.apply_shard_choice(ShardApplication::ForgeIntoWeapon));
     }
 }

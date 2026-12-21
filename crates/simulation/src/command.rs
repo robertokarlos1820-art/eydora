@@ -4,7 +4,10 @@
 
 use eydora_core::EntityId;
 
-use crate::combat::{ActionKind, Fighter, FighterInput};
+use crate::{
+    combat::{ActionKind, Fighter, FighterInput},
+    shard::DivineShard,
+};
 
 pub const FIELD_HALF_SIZE: f32 = 28.0;
 
@@ -207,6 +210,12 @@ pub struct CommandBattleSim {
     pub elapsed_secs: f32,
     pub pulse_vfx_timer: f32,
     pub pulse_origin: [f32; 2],
+    pub hero_sword_bonus: f32,
+    pub hero_pulse_bonus: f32,
+    pub hero_pulse_radius: f32,
+    pub hero_pulse_cd: f32,
+    pub ally_dmg_mult: f32,
+    pub ally_spd_mult: f32,
     pub battle_over: bool,
     pub victory: bool,
     pub events: Vec<CommandEvent>,
@@ -302,10 +311,26 @@ impl CommandBattleSim {
             elapsed_secs: 0.0,
             pulse_vfx_timer: 0.0,
             pulse_origin: [0.0, 0.0],
+            hero_sword_bonus: 0.0,
+            hero_pulse_bonus: 0.0,
+            hero_pulse_radius: 5.0,
+            hero_pulse_cd: 4.0,
+            ally_dmg_mult: 1.0,
+            ally_spd_mult: 1.0,
             battle_over: false,
             victory: false,
             events: Vec::new(),
         }
+    }
+
+    pub fn with_shard(mut self, shard: &DivineShard) -> Self {
+        self.hero_sword_bonus = shard.hero_sword_bonus_damage();
+        self.hero_pulse_bonus = shard.hero_pulse_bonus_damage();
+        self.hero_pulse_radius = shard.hero_pulse_radius();
+        self.hero_pulse_cd = shard.hero_pulse_cooldown();
+        self.ally_dmg_mult = shard.ally_army_damage_mult();
+        self.ally_spd_mult = shard.ally_army_speed_mult();
+        self
     }
 
     pub fn issue_order(&mut self, selection: SquadSelection, order: SquadOrder) {
@@ -452,7 +477,7 @@ impl CommandBattleSim {
                 && hero.energy >= 35.0
             {
                 hero.energy -= 35.0;
-                hero.ability_cooldown = 4.0;
+                hero.ability_cooldown = self.hero_pulse_cd;
                 hero.blocking = false;
                 hero.vel = [0.0, 0.0];
                 hero.action = ActionKind::AbilityCast;
@@ -501,8 +526,8 @@ impl CommandBattleSim {
         self.pulse_vfx_timer = 0.45;
         self.events.push(CommandEvent::ShardPulseCast);
 
-        let pulse_radius = 5.0;
-        let pulse_damage: f32 = 34.0;
+        let pulse_radius = self.hero_pulse_radius;
+        let pulse_damage: f32 = 34.0 + self.hero_pulse_bonus;
         let mut casualties_by_squad = [0usize; 4];
 
         for unit in &mut self.units {
@@ -641,7 +666,12 @@ impl CommandBattleSim {
                 SquadOrder::FollowHero => 4.8 * 4.8,
             };
 
-            let move_speed = unit.base_speed * sq.formation.move_speed_mult();
+            let side_speed_mult = if unit.side == UnitSide::Ally {
+                self.ally_spd_mult
+            } else {
+                1.0
+            };
+            let move_speed = unit.base_speed * sq.formation.move_speed_mult() * side_speed_mult;
 
             if let Some((target_idx, tpos, d2)) = nearest_target {
                 let dist = d2.sqrt();
@@ -656,7 +686,12 @@ impl CommandBattleSim {
                     if unit.attack_cooldown <= 0.0 {
                         unit.attack_cooldown = 1.15;
                         unit.attack_anim_timer = 0.28;
-                        let dmg = unit.base_damage * sq.formation.outgoing_damage_mult();
+                        let side_dmg_mult = if unit.side == UnitSide::Ally {
+                            self.ally_dmg_mult
+                        } else {
+                            1.0
+                        };
+                        let dmg = unit.base_damage * sq.formation.outgoing_damage_mult() * side_dmg_mult;
                         if target_is_hero {
                             hero_hits.push((dmg, unit.pos));
                         } else {
@@ -755,7 +790,7 @@ impl CommandBattleSim {
         let fwd_x = self.hero.yaw.sin();
         let fwd_z = self.hero.yaw.cos();
         let reach = 2.75;
-        let damage: f32 = 28.0;
+        let damage: f32 = 28.0 + self.hero_sword_bonus;
         let mut hit_any = false;
         let mut casualties = [0usize; 4];
 
