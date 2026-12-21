@@ -300,6 +300,12 @@ struct FloatingHpBar {
 #[derive(Component)]
 struct FloatingHpBarFill;
 
+#[derive(Component)]
+struct FloatingCritText {
+    world_pos: Vec3,
+    lifetime: f32,
+}
+
 pub fn run_prototype_d() {
     let config = GraphicsProfileConfig::survival_default();
 
@@ -408,6 +414,7 @@ pub fn run_prototype_d() {
                 update_combat_vfx,
                 update_battle_camera,
                 update_battle_hp_bars,
+                update_floating_crit_texts,
                 update_battle_hud,
             )
                 .chain()
@@ -562,13 +569,9 @@ fn setup_shared_camera_and_assets(
         (Vec3::new(0.0, 6.1, 0.0), Vec3::new(0.95, 0.55, 0.95), [0.75, 0.96, 1.0, 1.0]),
     ]));
 
-    let solis_village_mesh = meshes.add(build_merged_box_mesh(&[
-        (Vec3::new(0.0, 0.04, 0.0), Vec3::new(3.2, 0.08, 3.2), [0.72, 0.62, 0.26, 1.0]),
-        (Vec3::new(-0.7, 0.45, -0.5), Vec3::new(0.95, 0.8, 0.85), [0.58, 0.44, 0.30, 1.0]),
-        (Vec3::new(-0.7, 0.98, -0.5), Vec3::new(1.1, 0.32, 1.0), [0.68, 0.30, 0.18, 1.0]),
-        (Vec3::new(0.8, 0.42, 0.6), Vec3::new(0.85, 0.75, 0.80), [0.56, 0.42, 0.28, 1.0]),
-        (Vec3::new(0.8, 0.92, 0.6), Vec3::new(1.0, 0.30, 0.95), [0.22, 0.46, 0.74, 1.0]),
-    ]));
+    let solis_village_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/medieval_village.glb"
+    )));
 
     let iron_city_mesh = meshes.add(load_embedded_glb(include_bytes!(
         "../assets/models/iron_citadel.glb"
@@ -701,40 +704,24 @@ fn setup_shared_camera_and_assets(
         (Vec3::new(0.0, 0.0, 0.05), Vec3::new(0.24, 0.34, 0.06), [0.90, 0.74, 0.26, 1.0]),
     ]));
 
-    let ally_vanguard_mesh = meshes.add(build_soldier_mesh(
-        [0.20, 0.40, 0.78, 1.0],
-        [0.64, 0.18, 0.16, 1.0],
-        true,
-    ));
+    // Sculpted low-poly glTF 2.0 (.glb) allied unit models (embedded in .exe!)
+    let ally_vanguard_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/solis_knight.glb"
+    )));
     let ally_skirmisher_mesh = meshes.add(build_soldier_mesh(
         [0.16, 0.66, 0.62, 1.0],
         [0.24, 0.44, 0.46, 1.0],
         false,
     ));
-    // Mounted Outrider Cavalry (horse + rider!)
-    let ally_cavalry_mesh = meshes.add(build_merged_box_mesh(&[
-        // Horse body & neck/head
-        (Vec3::new(0.0, 0.78, 0.0), Vec3::new(0.62, 0.64, 1.55), [0.46, 0.30, 0.18, 1.0]),
-        (Vec3::new(0.0, 1.24, 0.72), Vec3::new(0.32, 0.56, 0.44), [0.42, 0.27, 0.16, 1.0]),
-        // Rider torso, helmet & lance
-        (Vec3::new(0.0, 1.52, -0.05), Vec3::new(0.48, 0.62, 0.32), [0.20, 0.46, 0.84, 1.0]),
-        (Vec3::new(0.0, 1.98, -0.05), Vec3::new(0.30, 0.32, 0.30), [0.84, 0.70, 0.28, 1.0]),
-        (Vec3::new(0.38, 1.55, 0.55), Vec3::new(0.07, 0.07, 2.20), [0.82, 0.85, 0.90, 1.0]),
-    ]));
-    // Allied Archer / Crossbowman (green-blue tunic + wooden bow)
-    let ally_archer_mesh = meshes.add(build_merged_box_mesh(&[
-        (Vec3::new(0.0, 0.36, 0.0), Vec3::new(0.38, 0.72, 0.26), [0.16, 0.16, 0.14, 1.0]),
-        (Vec3::new(0.0, 1.00, 0.0), Vec3::new(0.46, 0.60, 0.30), [0.18, 0.54, 0.34, 1.0]),
-        (Vec3::new(0.0, 1.48, 0.0), Vec3::new(0.28, 0.30, 0.28), [0.80, 0.66, 0.52, 1.0]),
-        (Vec3::new(0.28, 1.05, 0.32), Vec3::new(0.08, 0.85, 0.14), [0.58, 0.38, 0.18, 1.0]),
-    ]));
-    // Allied Storm Mage (indigo robes + glowing cyan staff!)
-    let ally_mage_mesh = meshes.add(build_merged_box_mesh(&[
-        (Vec3::new(0.0, 0.65, 0.0), Vec3::new(0.48, 1.30, 0.34), [0.24, 0.20, 0.56, 1.0]),
-        (Vec3::new(0.0, 1.48, 0.0), Vec3::new(0.30, 0.32, 0.30), [0.80, 0.66, 0.54, 1.0]),
-        (Vec3::new(0.36, 1.10, 0.20), Vec3::new(0.07, 1.85, 0.07), [0.38, 0.26, 0.16, 1.0]),
-        (Vec3::new(0.36, 2.08, 0.20), Vec3::new(0.22, 0.24, 0.22), [0.26, 0.92, 1.0, 1.0]),
-    ]));
+    let ally_cavalry_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/solis_cavalry.glb"
+    )));
+    let ally_archer_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/solis_archer.glb"
+    )));
+    let ally_mage_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/storm_mage.glb"
+    )));
     let enemy_vanguard_mesh = meshes.add(build_soldier_mesh(
         [0.52, 0.16, 0.16, 1.0],
         [0.24, 0.22, 0.24, 1.0],
@@ -2248,7 +2235,11 @@ fn update_world_map_sim(
             CommandBattleSim::new_colossus_battle(hero_hp, &ally_roster)
         } else {
             let enemy_roster = ArmyRoster::enemy_warband(enc.enemy_vanguard, enc.enemy_skirmishers);
-            CommandBattleSim::new_from_rosters(hero_hp, &ally_roster, &enemy_roster)
+            let mut s = CommandBattleSim::new_from_rosters(hero_hp, &ally_roster, &enemy_roster);
+            if enc.siege_settlement_idx.is_some() {
+                s.setup_siege_wall_archers();
+            }
+            s
         };
         sim.spawn_companions(&companions_copy);
         campaign.battle = Some(sim.with_character(&char_copy).with_shard(&shard_copy));
@@ -3923,6 +3914,7 @@ fn step_tactical_battle_sim(
     mouse: Res<ButtonInput<MouseButton>>,
     assets: Res<CampaignAssets>,
     sfx: Res<SfxAssets>,
+    ui_font: Res<UiFont>,
     mut campaign: ResMut<CampaignState>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -4045,17 +4037,46 @@ fn step_tactical_battle_sim(
         );
         for ev in events_copy {
             match ev {
-                CommandEvent::HeroHitUnit { .. } => {
+                CommandEvent::HeroHitUnit { damage, is_crit } => {
                     sfx.play(&mut commands, &sfx.sword_hit, 0.55);
                     spawn_sparks_vfx(
                         &mut commands,
                         assets.spark_mesh.clone(),
-                        assets.spark_hit_mat.clone(),
+                        if is_crit {
+                            assets.spark_gold_mat.clone()
+                        } else {
+                            assets.spark_hit_mat.clone()
+                        },
                         strike_origin,
-                        6,
-                        5.2,
+                        if is_crit { 10 } else { 6 },
+                        if is_crit { 6.6 } else { 5.2 },
                         false,
                     );
+                    // Floating 3D-projected damage numbers ONLY on Critical Hits!
+                    if is_crit {
+                        sfx.play(&mut commands, &sfx.parry_ring, 0.42);
+                        let label = format!("{} -{damage}!", campaign.lang.t("КРИТ", "CRIT"));
+                        commands.spawn((
+                            Text::new(label),
+                            TextFont {
+                                font: ui_font.0.clone(),
+                                font_size: 20.0,
+                                ..default()
+                            },
+                            TextColor(Color::srgb(1.0, 0.86, 0.24)),
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(-200.0),
+                                top: Val::Px(-200.0),
+                                ..default()
+                            },
+                            FloatingCritText {
+                                world_pos: strike_origin + Vec3::new(0.0, 1.2, 0.0),
+                                lifetime: 0.95,
+                            },
+                            BattleSceneEntity,
+                        ));
+                    }
                 }
                 CommandEvent::HeroBlocked { .. } => {
                     sfx.play(&mut commands, &sfx.shield_block, 0.55);
@@ -4275,7 +4296,8 @@ fn sync_battle_units_and_banners(
                 ((t * 2.4 + phase_offset).sin() * 0.02, 0.0, 0.0)
             };
 
-            tf.translation = Vec3::new(u.pos[0], bob_y, u.pos[1]);
+            let wall_y = if u.on_siege_wall && u.alive { 4.45 } else { 0.0 };
+            tf.translation = Vec3::new(u.pos[0], bob_y + wall_y, u.pos[1]);
             let base = Quat::from_rotation_y(u.yaw);
             let extra = if !u.alive {
                 Quat::from_rotation_x(-1.48)
@@ -4691,7 +4713,8 @@ fn update_battle_hp_bars(
             *vis = Visibility::Hidden;
             continue;
         }
-        let y_offset = if u.is_colossus_boss { 4.8 } else { 2.25 };
+        let wall_y = if u.on_siege_wall { 4.45 } else { 0.0 };
+        let y_offset = if u.is_colossus_boss { 4.8 } else { 2.25 + wall_y };
         let world_pos = Vec3::new(u.pos[0], y_offset, u.pos[1]);
         if let Ok(screen_pos) = camera.world_to_viewport(cam_tf, world_pos) {
             node.left = Val::Px(screen_pos.x - bar.bar_width * 0.5);
@@ -4702,6 +4725,33 @@ fn update_battle_hp_bars(
                     fill_node.width = Val::Px((bar.bar_width - 2.0) * ratio);
                 }
             }
+        } else {
+            *vis = Visibility::Hidden;
+        }
+    }
+}
+
+fn update_floating_crit_texts(
+    time: Res<Time>,
+    mut commands: Commands,
+    cam_q: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    mut crit_q: Query<(Entity, &mut FloatingCritText, &mut Node, &mut Visibility)>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    let Ok((camera, cam_tf)) = cam_q.get_single() else {
+        return;
+    };
+    for (entity, mut crit, mut node, mut vis) in &mut crit_q {
+        crit.lifetime -= dt;
+        if crit.lifetime <= 0.0 {
+            commands.entity(entity).despawn_recursive();
+            continue;
+        }
+        crit.world_pos.y += 1.9 * dt;
+        if let Ok(screen_pos) = camera.world_to_viewport(cam_tf, crit.world_pos) {
+            node.left = Val::Px(screen_pos.x - 42.0);
+            node.top = Val::Px(screen_pos.y - 12.0);
+            *vis = Visibility::Inherited;
         } else {
             *vis = Visibility::Hidden;
         }

@@ -165,6 +165,7 @@ pub struct SquadUnit {
     pub role: SquadRole,
     pub troop_type: TroopType,
     pub is_colossus_boss: bool,
+    pub on_siege_wall: bool,
     pub pos: [f32; 2],
     pub vel: [f32; 2],
     pub yaw: f32,
@@ -204,6 +205,7 @@ impl SquadUnit {
             role,
             troop_type,
             is_colossus_boss: false,
+            on_siege_wall: false,
             pos,
             vel: [0.0, 0.0],
             yaw,
@@ -223,7 +225,7 @@ impl SquadUnit {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandEvent {
-    HeroHitUnit { damage: i32 },
+    HeroHitUnit { damage: i32, is_crit: bool },
     HeroParried,
     HeroBlocked { chip: i32 },
     HeroDodged,
@@ -384,6 +386,7 @@ impl CommandBattleSim {
             role: SquadRole::Vanguard,
             troop_type: TroopType::VanguardKnight,
             is_colossus_boss: true,
+            on_siege_wall: false,
             pos: [0.0, 12.5],
             vel: [0.0, 0.0],
             yaw: std::f32::consts::PI,
@@ -420,6 +423,7 @@ impl CommandBattleSim {
                 role,
                 troop_type: c.troop_type,
                 is_colossus_boss: false,
+                on_siege_wall: false,
                 pos: [self.hero.pos[0] + x_off, self.hero.pos[1] - 1.2 - i as f32 * 0.8],
                 vel: [0.0, 0.0],
                 yaw: 0.0,
@@ -434,6 +438,26 @@ impl CommandBattleSim {
                 hit_flash_timer: 0.0,
                 alive: true,
             });
+        }
+    }
+
+    /// Places enemy ranged defenders atop the 3D stone battlements during Fortress/City Sieges!
+    pub fn setup_siege_wall_archers(&mut self) {
+        let posts: [f32; 6] = [-15.0, -10.5, -7.2, 7.2, 10.5, 15.0];
+        let mut p_idx = 0usize;
+        for u in &mut self.units {
+            if u.side == UnitSide::Enemy
+                && matches!(
+                    u.troop_type,
+                    TroopType::Archer | TroopType::Crossbowman | TroopType::StormMage
+                )
+            {
+                u.on_siege_wall = true;
+                u.pos = [posts[p_idx % posts.len()], 11.2];
+                u.yaw = std::f32::consts::PI;
+                u.attack_range = u.attack_range.max(20.0);
+                p_idx += 1;
+            }
         }
     }
 
@@ -944,9 +968,26 @@ impl CommandBattleSim {
                 move_toward_slot(unit, slot_pos, sq.facing_yaw, move_speed, dt);
             }
 
-            unit.pos[0] += unit.vel[0] * dt;
-            unit.pos[1] += unit.vel[1] * dt;
-            clamp_to_field(&mut unit.pos);
+            if unit.on_siege_wall {
+                unit.vel = [0.0, 0.0];
+            } else {
+                unit.pos[0] += unit.vel[0] * dt;
+                unit.pos[1] += unit.vel[1] * dt;
+                clamp_to_field(&mut unit.pos);
+            }
+        }
+
+        // Siege soft-lock protection: if all ground defenders fall, remaining wall archers surrender!
+        let ground_enemies_alive = self
+            .units
+            .iter()
+            .any(|u| u.alive && u.side == UnitSide::Enemy && !u.on_siege_wall);
+        if !ground_enemies_alive {
+            for u in &mut self.units {
+                if u.alive && u.side == UnitSide::Enemy && u.on_siege_wall {
+                    u.alive = false;
+                }
+            }
         }
 
         self.projectiles.extend(spawned_projectiles);
@@ -1108,13 +1149,18 @@ impl CommandBattleSim {
                 };
                 if dot >= 0.20 {
                     hit_any = true;
-                    unit.hp = (unit.hp - damage).max(0.0);
+                    let crit_hash =
+                        ((self.elapsed_secs * 100.0) as u64).wrapping_add(unit.id.0 * 7);
+                    let is_crit = (crit_hash % 4) == 0;
+                    let final_dmg = if is_crit { damage * 1.65 } else { damage };
+                    unit.hp = (unit.hp - final_dmg).max(0.0);
                     unit.hit_flash_timer = 0.18;
                     let nx = if dist > 0.001 { dx / dist } else { fwd_x };
                     let nz = if dist > 0.001 { dz / dist } else { fwd_z };
                     unit.vel = [nx * 5.5, nz * 5.5];
                     self.events.push(CommandEvent::HeroHitUnit {
-                        damage: damage as i32,
+                        damage: final_dmg.round() as i32,
+                        is_crit,
                     });
                     if unit.hp <= 0.0 {
                         unit.alive = false;
@@ -1394,5 +1440,16 @@ mod tests {
         let boss = sim.units.iter().find(|u| u.is_colossus_boss).expect("colossus boss must exist");
         assert_eq!(boss.max_hp, 650.0);
         assert_eq!(boss.side, UnitSide::Enemy);
+    }
+
+    #[test]
+    fn siege_wall_archers_perch_on_battlements() {
+        let ally = ArmyRoster::starting_player_army();
+        let enemy = ArmyRoster::enemy_warband(6, 6);
+        let mut sim = CommandBattleSim::new_from_rosters(140.0, &ally, &enemy);
+        sim.setup_siege_wall_archers();
+        let wall_archers: Vec<_> = sim.units.iter().filter(|u| u.on_siege_wall).collect();
+        assert!(!wall_archers.is_empty());
+        assert!(wall_archers.iter().all(|u| (u.pos[1] - 11.2).abs() < 0.01));
     }
 }

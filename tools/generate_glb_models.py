@@ -276,8 +276,135 @@ def build_stone_colossus(out_path):
     m.write_glb(out_path)
 
 
+def build_solis_knight(out_path):
+    m = MeshBuilder()
+    steel = [0.68, 0.72, 0.78, 1.0]
+    blue = [0.18, 0.42, 0.80, 1.0]
+    gold = [0.94, 0.78, 0.24, 1.0]
+    crimson = [0.84, 0.18, 0.18, 1.0]
+    dark = [0.20, 0.20, 0.22, 1.0]
+
+    # Tapered greaves & boots
+    m.add_cylinder((-0.14, 0.36, 0.0), 0.11, 0.13, 0.72, 6, dark)
+    m.add_cylinder((0.14, 0.36, 0.0), 0.11, 0.13, 0.72, 6, dark)
+    # Flared surcoat & chamfered steel cuirass
+    m.add_cylinder((0.0, 0.82, 0.0), 0.30, 0.24, 0.36, 8, blue)
+    m.add_cylinder((0.0, 1.18, 0.0), 0.24, 0.30, 0.52, 8, steel)
+    # Rounded gold-trimmed pauldrons
+    m.add_cylinder((-0.34, 1.34, 0.0), 0.15, 0.11, 0.24, 6, gold)
+    m.add_cylinder((0.34, 1.34, 0.0), 0.15, 0.11, 0.24, 6, gold)
+    # Flowing cloak
+    m.add_box((0.0, 0.96, -0.24), (0.48, 0.90, 0.08), crimson)
+    # Conical greathelm + red crest plume
+    m.add_cylinder((0.0, 1.62, 0.0), 0.18, 0.16, 0.30, 8, steel)
+    m.add_cone((0.0, 1.84, 0.0), 0.17, 0.22, 8, gold)
+    m.add_box((0.0, 1.92, -0.06), (0.08, 0.22, 0.34), crimson)
+    # Heater shield (left) & broadsword (right)
+    m.add_box((-0.38, 1.06, 0.22), (0.10, 0.74, 0.50), blue)
+    m.add_box((-0.44, 1.06, 0.22), (0.04, 0.42, 0.24), gold)
+    m.add_box((0.38, 1.05, 0.44), (0.07, 0.07, 0.98), steel)
+    m.add_box((0.38, 1.05, 0.02), (0.24, 0.08, 0.07), gold)
+    m.write_glb(out_path)
+
+
+def build_solis_cavalry(out_path):
+    m = MeshBuilder()
+    horse = [0.46, 0.30, 0.18, 1.0]
+    mane = [0.16, 0.12, 0.10, 1.0]
+    steel = [0.68, 0.72, 0.78, 1.0]
+    blue = [0.18, 0.44, 0.82, 1.0]
+    gold = [0.92, 0.76, 0.24, 1.0]
+
+    # 4 horse legs
+    for sx in (-0.22, 0.22):
+        for sz in (-0.52, 0.52):
+            m.add_cylinder((sx, 0.44, sz), 0.07, 0.09, 0.88, 6, horse)
+    # Sculpted horse barrel, barding, neck & head
+    m.add_box((0.0, 0.98, 0.0), (0.56, 0.52, 1.38), horse)
+    m.add_box((0.0, 0.96, 0.08), (0.60, 0.34, 0.90), blue)
+    m.add_box((0.0, 1.38, 0.72), (0.26, 0.54, 0.34), horse)
+    m.add_box((0.0, 1.62, 0.94), (0.22, 0.24, 0.42), horse)
+    m.add_box((0.0, 1.48, 0.56), (0.10, 0.44, 0.14), mane)
+    # Armored rider + lance
+    m.add_cylinder((0.0, 1.62, -0.05), 0.22, 0.26, 0.58, 7, steel)
+    m.add_cylinder((0.0, 2.04, -0.05), 0.16, 0.14, 0.26, 7, gold)
+    m.add_cylinder((0.36, 1.56, 0.85), 0.04, 0.02, 2.1, 6, [0.52, 0.36, 0.20, 1.0])
+    m.write_glb(out_path)
+
+
+def build_solis_archer(out_path):
+    m = MeshBuilder()
+    green = [0.22, 0.44, 0.24, 1.0]
+    leather = [0.46, 0.32, 0.20, 1.0]
+    wood = [0.56, 0.38, 0.20, 1.0]
+    skin = [0.84, 0.68, 0.54, 1.0]
+
+    m.add_cylinder((-0.12, 0.35, 0.0), 0.09, 0.10, 0.70, 6, leather)
+    m.add_cylinder((0.12, 0.35, 0.0), 0.09, 0.10, 0.70, 6, leather)
+    m.add_cylinder((0.0, 1.02, 0.0), 0.24, 0.22, 0.68, 7, green)
+    # Hooded head
+    m.add_cylinder((0.0, 1.50, 0.0), 0.15, 0.14, 0.24, 7, skin)
+    m.add_cone((0.0, 1.68, -0.02), 0.20, 0.28, 7, green)
+    # Quiver on back + curved longbow in hand
+    m.add_cylinder((-0.12, 1.18, -0.22), 0.08, 0.09, 0.52, 6, leather)
+    m.add_box((0.28, 1.12, 0.34), (0.06, 0.96, 0.10), wood)
+    m.add_box((0.28, 1.56, 0.24), (0.05, 0.24, 0.22), wood)
+    m.add_box((0.28, 0.68, 0.24), (0.05, 0.24, 0.22), wood)
+    m.write_glb(out_path)
+
+
+def build_storm_mage(out_path):
+    m = MeshBuilder()
+    robe = [0.24, 0.18, 0.48, 1.0]
+    gold = [0.94, 0.78, 0.26, 1.0]
+    cyan = [0.24, 0.94, 1.0, 1.0]
+    wood = [0.40, 0.26, 0.16, 1.0]
+
+    # Flared wizard robe
+    m.add_cylinder((0.0, 0.62, 0.0), 0.36, 0.22, 1.24, 8, robe)
+    m.add_box((0.0, 0.92, 0.20), (0.14, 0.76, 0.06), gold)
+    m.add_cylinder((0.0, 1.32, 0.0), 0.24, 0.26, 0.26, 8, robe)
+    # Pointed wizard hood / hat
+    m.add_cone((0.0, 1.76, 0.0), 0.26, 0.52, 8, robe)
+    # Lightning crystal staff
+    m.add_cylinder((0.36, 1.05, 0.22), 0.04, 0.04, 1.95, 6, wood)
+    m.add_cone((0.36, 2.16, 0.22), 0.16, 0.32, 6, cyan)
+    m.write_glb(out_path)
+
+
+def build_medieval_village(out_path):
+    m = MeshBuilder()
+    plaster = [0.76, 0.71, 0.60, 1.0]
+    timber = [0.38, 0.24, 0.14, 1.0]
+    thatch = [0.72, 0.56, 0.24, 1.0]
+    roof_red = [0.64, 0.28, 0.18, 1.0]
+    stone = [0.54, 0.52, 0.48, 1.0]
+
+    # Dirt village square
+    m.add_cylinder((0.0, 0.04, 0.0), 2.15, 2.10, 0.08, 10, [0.58, 0.50, 0.34, 1.0])
+    # Cottage 1 (main hall)
+    m.add_box((-0.80, 0.48, -0.55), (1.10, 0.88, 0.95), plaster)
+    m.add_cone((-0.80, 1.24, -0.55), 0.88, 0.72, 4, thatch)
+    m.add_box((-0.80, 0.38, -0.06), (0.28, 0.52, 0.08), timber)
+    # Cottage 2
+    m.add_box((0.92, 0.44, 0.45), (0.95, 0.80, 0.88), plaster)
+    m.add_cone((0.92, 1.16, 0.45), 0.78, 0.68, 4, roof_red)
+    # Cottage 3 (granary)
+    m.add_box((-0.65, 0.40, 0.92), (0.82, 0.72, 0.78), timber)
+    m.add_cone((-0.65, 1.04, 0.92), 0.68, 0.58, 4, thatch)
+    # Central stone well
+    m.add_cylinder((0.15, 0.28, -0.10), 0.28, 0.28, 0.46, 8, stone)
+    m.add_cone((0.15, 0.76, -0.10), 0.36, 0.32, 6, timber)
+    m.write_glb(out_path)
+
+
 if __name__ == "__main__":
     base = os.path.join("crates", "presentation", "assets", "models")
     build_solis_castle(os.path.join(base, "solis_castle.glb"))
     build_iron_citadel(os.path.join(base, "iron_citadel.glb"))
     build_stone_colossus(os.path.join(base, "stone_colossus.glb"))
+    build_solis_knight(os.path.join(base, "solis_knight.glb"))
+    build_solis_cavalry(os.path.join(base, "solis_cavalry.glb"))
+    build_solis_archer(os.path.join(base, "solis_archer.glb"))
+    build_storm_mage(os.path.join(base, "storm_mage.glb"))
+    build_medieval_village(os.path.join(base, "medieval_village.glb"))
