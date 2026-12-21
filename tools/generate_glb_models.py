@@ -565,6 +565,38 @@ def build_dominion_mining_village(out_path):
     m.write_glb(out_path)
 
 
+def build_pine_tree(out_path):
+    """Sculpted Low-Poly Alpine Pine Tree (tapered trunk + 3 layered conical foliage tiers)."""
+    m = MeshBuilder()
+    bark = [0.36, 0.24, 0.14, 1.0]
+    foliage_dark = [0.16, 0.36, 0.20, 1.0]
+    foliage_mid = [0.22, 0.46, 0.24, 1.0]
+    foliage_tip = [0.30, 0.56, 0.28, 1.0]
+
+    # Tapered trunk with root flare
+    m.add_cylinder((0.0, 0.42, 0.0), 0.22, 0.13, 0.84, 6, bark)
+    # Three overlapping conical pine bough tiers (7-sided for natural silhouette)
+    m.add_cone((0.0, 1.35, 0.0), 1.08, 1.25, 7, foliage_dark)
+    m.add_cone((0.0, 2.08, 0.0), 0.84, 1.18, 7, foliage_mid)
+    m.add_cone((0.0, 2.74, 0.0), 0.56, 1.02, 7, foliage_tip)
+    m.write_glb(out_path)
+
+
+def build_cypress_tree(out_path):
+    """Sculpted Mediterranean Titan Quest Cypress Tree (slender tapered emerald column)."""
+    m = MeshBuilder()
+    bark = [0.40, 0.28, 0.16, 1.0]
+    cy_dark = [0.18, 0.42, 0.22, 1.0]
+    cy_mid = [0.26, 0.52, 0.26, 1.0]
+    cy_sun = [0.36, 0.60, 0.30, 1.0]
+
+    m.add_cylinder((0.0, 0.38, 0.0), 0.16, 0.11, 0.76, 6, bark)
+    m.add_cylinder((0.0, 1.22, 0.0), 0.38, 0.54, 1.05, 7, cy_dark)
+    m.add_cylinder((0.0, 2.18, 0.0), 0.52, 0.38, 1.05, 7, cy_mid)
+    m.add_cone((0.0, 3.16, 0.0), 0.38, 1.15, 7, cy_sun)
+    m.write_glb(out_path)
+
+
 if __name__ == "__main__":
     base = os.path.join("crates", "presentation", "assets", "models")
     build_solis_castle(os.path.join(base, "solis_castle.glb"))
@@ -583,3 +615,5 @@ if __name__ == "__main__":
     build_dominion_knight(os.path.join(base, "dominion_knight.glb"))
     build_dominion_raider(os.path.join(base, "dominion_raider.glb"))
     build_dominion_archer(os.path.join(base, "dominion_archer.glb"))
+    build_pine_tree(os.path.join(base, "pine_tree.glb"))
+    build_cypress_tree(os.path.join(base, "cypress_tree.glb"))

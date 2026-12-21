@@ -29,8 +29,8 @@ use eydora_simulation::{
     },
     troops::{ArmyRoster, TroopType},
     world_map::{
-        world_river_x, world_terrain_height, BattleBiome, BattleOutcome, HeroOrigin,
-        PendingEncounter, PoiKind, SettlementKind, StateId, WorldEvent, WorldMapSim,
+        localize_settlement_name, world_river_x, world_terrain_height, BattleBiome, BattleOutcome,
+        HeroOrigin, PendingEncounter, PoiKind, SettlementKind, StateId, WorldEvent, WorldMapSim,
         WORLD_BRIDGE_ZS, WORLD_HALF_X, WORLD_HALF_Z,
     },
 };
@@ -51,10 +51,10 @@ use crate::{
     },
     visuals::{
         build_battle_ground_mesh, build_battle_ground_mesh_for_biome, build_hero_body_mesh,
-        build_hero_leg_mesh, build_hero_shield_mesh, build_hero_sword_mesh, build_pine_tree_mesh,
-        build_poi_mesh, build_ruined_column_mesh, build_shadow_disc_mesh,
-        build_siege_fortress_mesh, build_siege_wall_mesh, build_slash_arc_mesh, build_spark_mesh,
-        build_stone_bridge_mesh, build_world_ground_mesh,
+        build_hero_leg_mesh, build_hero_shield_mesh, build_hero_sword_mesh, build_poi_mesh,
+        build_ruined_column_mesh, build_shadow_disc_mesh, build_siege_fortress_mesh,
+        build_siege_wall_mesh, build_slash_arc_mesh, build_spark_mesh, build_stone_bridge_mesh,
+        build_world_ground_mesh,
     },
 };
 
@@ -149,6 +149,7 @@ struct CampaignAssets {
     storm_spire_mesh: Handle<Mesh>,
     mountain_mesh: Handle<Mesh>,
     pine_tree_mesh: Handle<Mesh>,
+    cypress_tree_mesh: Handle<Mesh>,
     player_party_mesh: Handle<Mesh>,
     caravan_mesh: Handle<Mesh>,
     warband_mesh: Handle<Mesh>,
@@ -348,17 +349,17 @@ pub fn run_prototype_d() {
             low_res_mode: false,
             modal_dirty: false,
             banner_text:
-                "EYDORA v0.6 — [G] Дипломатия/Осада | [I] Инвентарь | [U] Армия | [T] Рынок | [O] Настройки/Звук | [L] RU/EN"
+                "EYDORA v0.12 — [G] Дипломатия/Осада | [I] Инвентарь | [U] Армия | [T] Рынок | [O] Настройки/Звук | [L] RU/EN"
                     .to_string(),
             banner_timer: 4.0,
         })
         .add_plugins((
             DefaultPlugins.set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "EYDORA — Расколотая Божественность (v0.11)".into(),
+                    title: "EYDORA — Расколотая Божественность (v0.12)".into(),
                     resolution: WindowResolution::new(
-                        config.default_window_width,
-                        config.default_window_height,
+                        config.default_window_width.min(1200.0),
+                        config.default_window_height.min(660.0),
                     ),
                     position: WindowPosition::Centered(MonitorSelection::Primary),
                     present_mode: PresentMode::AutoNoVsync,
@@ -666,7 +667,12 @@ fn setup_shared_camera_and_assets(
         (Vec3::new(0.0, 2.6, 0.0), Vec3::new(2.0, 1.4, 2.0), [0.46, 0.45, 0.44, 1.0]),
         (Vec3::new(0.0, 3.5, 0.0), Vec3::new(1.0, 0.7, 1.0), [0.82, 0.84, 0.88, 1.0]),
     ]));
-    let pine_tree_mesh = meshes.add(build_pine_tree_mesh());
+    let pine_tree_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/pine_tree.glb"
+    )));
+    let cypress_tree_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/cypress_tree.glb"
+    )));
     let colossus_battle_mesh = meshes.add(load_embedded_glb(include_bytes!(
         "../assets/models/stone_colossus.glb"
     )));
@@ -861,6 +867,7 @@ fn setup_shared_camera_and_assets(
         storm_spire_mesh,
         mountain_mesh,
         pine_tree_mesh,
+        cypress_tree_mesh,
         player_party_mesh,
         caravan_mesh,
         warband_mesh,
@@ -922,13 +929,21 @@ fn spawn_menu_backdrop(
                 Transform::default().with_scale(Vec3::splat(3.6)),
             ));
         });
-    for &(tx, tz) in &[
+    for (ti, &(tx, tz)) in [
         (-48.0, -6.0), (-50.0, -14.0), (-36.0, -5.0), (-34.0, -16.0),
         (-45.0, -18.0), (-39.0, -3.0), (-52.0, -9.0), (-32.0, -11.0),
-    ] {
+    ]
+    .iter()
+    .enumerate()
+    {
         let ty = world_terrain_height(tx, tz).max(0.05);
+        let tmesh = if ti % 2 == 0 {
+            assets.cypress_tree_mesh.clone()
+        } else {
+            assets.pine_tree_mesh.clone()
+        };
         commands.spawn((
-            Mesh3d(assets.pine_tree_mesh.clone()),
+            Mesh3d(tmesh),
             MeshMaterial3d(assets.cel_unit_mat.clone()),
             Transform::from_xyz(tx, ty, tz).with_scale(Vec3::splat(1.3)),
             MenuSceneEntity,
@@ -939,6 +954,13 @@ fn spawn_menu_backdrop(
         Mesh3d(assets.poi_font_mesh.clone()),
         MeshMaterial3d(assets.cel_unit_mat.clone()),
         Transform::from_xyz(-36.0, fy, -14.0).with_scale(Vec3::splat(1.2)),
+        MenuSceneEntity,
+    ));
+    // Pre-warm opaque StandardMaterial pipeline during menu load so 3D battles render on frame 1!
+    commands.spawn((
+        Mesh3d(assets.player_party_mesh.clone()),
+        MeshMaterial3d(assets.normal_mat.clone()),
+        Transform::from_xyz(-42.0, -8.0, -11.0).with_scale(Vec3::splat(0.01)),
         MenuSceneEntity,
     ));
 }
@@ -1171,13 +1193,13 @@ fn spawn_world_map_scene(
     ] {
         commands.spawn((
             Mesh3d(assets.mountain_mesh.clone()),
-            MeshMaterial3d(assets.normal_mat.clone()),
-            Transform::from_xyz(mx, 0.0, mz),
+            MeshMaterial3d(assets.cel_unit_mat.clone()),
+            Transform::from_xyz(mx, world_terrain_height(mx, mz).max(0.0), mz),
             WorldSceneEntity,
         ));
     }
 
-    // Dense stylized pine forest groves seated on real 3D terrain across the 152x104 continent!
+    // Dense stylized pine & cypress forest groves seated on real 3D terrain across the 152x104 continent!
     for (i, &(tx, tz)) in [
         (-54.0, -5.0), (-51.0, -2.0), (-56.0, -8.5), (-49.0, -16.0), (-53.0, -21.0),
         (-36.0, 18.0), (-32.0, 21.0), (-38.0, 22.0), (-42.0, 15.0), (-35.0, 12.0),
@@ -1193,9 +1215,14 @@ fn spawn_world_map_scene(
     {
         let ty = world_terrain_height(tx, tz).max(0.05);
         let sc = 1.05 + ((i * 7) % 5) as f32 * 0.14;
+        let tmesh = if tx < -10.0 && tz < 16.0 && (i % 2 == 0) {
+            assets.cypress_tree_mesh.clone()
+        } else {
+            assets.pine_tree_mesh.clone()
+        };
         commands
             .spawn((
-                Mesh3d(assets.pine_tree_mesh.clone()),
+                Mesh3d(tmesh),
                 MeshMaterial3d(assets.cel_unit_mat.clone()),
                 Transform::from_xyz(tx, ty, tz).with_scale(Vec3::splat(sc)),
                 WorldSceneEntity,
@@ -1288,8 +1315,8 @@ fn spawn_world_map_scene(
     };
     commands.spawn((
         Mesh3d(assets.storm_spire_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
-        Transform::from_xyz(sol_pos[0], 0.0, sol_pos[1]),
+        MeshMaterial3d(assets.cel_unit_mat.clone()),
+        Transform::from_xyz(sol_pos[0], world_terrain_height(sol_pos[0], sol_pos[1]).max(0.08), sol_pos[1]),
         spire_vis,
         SolhavenSpireVisual,
         WorldSceneEntity,
@@ -1299,15 +1326,15 @@ fn spawn_world_map_scene(
     let sp = campaign.world.sanctum_pos;
     commands.spawn((
         Mesh3d(assets.sanctum_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
-        Transform::from_xyz(sp[0], 0.0, sp[1]),
+        MeshMaterial3d(assets.cel_unit_mat.clone()),
+        Transform::from_xyz(sp[0], world_terrain_height(sp[0], sp[1]).max(0.08), sp[1]),
         WorldSceneEntity,
     ));
     let fp = campaign.world.ashen_forge_pos;
     commands.spawn((
         Mesh3d(assets.ashen_forge_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
-        Transform::from_xyz(fp[0], 0.0, fp[1]),
+        MeshMaterial3d(assets.cel_unit_mat.clone()),
+        Transform::from_xyz(fp[0], world_terrain_height(fp[0], fp[1]).max(0.08), fp[1]),
         WorldSceneEntity,
     ));
 
@@ -1315,8 +1342,8 @@ fn spawn_world_map_scene(
     let wm = &campaign.world.world_monster;
     commands.spawn((
         Mesh3d(assets.world_monster_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
-        Transform::from_xyz(wm.pos[0], 0.0, wm.pos[1]),
+        MeshMaterial3d(assets.cel_unit_mat.clone()),
+        Transform::from_xyz(wm.pos[0], world_terrain_height(wm.pos[0], wm.pos[1]).max(0.08), wm.pos[1]),
         if wm.alive {
             Visibility::Inherited
         } else {
@@ -1326,22 +1353,30 @@ fn spawn_world_map_scene(
         WorldSceneEntity,
     ));
 
-    // Player party
+    // Player party (instant cel-shaded pawn + grounded shadow disc!)
     let p = &campaign.world.player;
-    commands.spawn((
-        Mesh3d(assets.player_party_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
-        Transform::from_xyz(p.pos[0], 0.0, p.pos[1]),
-        PlayerPartyVisual,
-        WorldSceneEntity,
-    ));
+    commands
+        .spawn((
+            Mesh3d(assets.player_party_mesh.clone()),
+            MeshMaterial3d(assets.cel_unit_mat.clone()),
+            Transform::from_xyz(p.pos[0], world_terrain_height(p.pos[0], p.pos[1]).max(0.08), p.pos[1]),
+            PlayerPartyVisual,
+            WorldSceneEntity,
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                Mesh3d(assets.shadow_disc_mesh.clone()),
+                MeshMaterial3d(assets.shadow_mat.clone()),
+                Transform::from_xyz(0.0, 0.04, 0.0).with_scale(Vec3::splat(1.35)),
+            ));
+        });
 
     // Caravan
     let c = &campaign.world.caravan;
     commands.spawn((
         Mesh3d(assets.caravan_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
-        Transform::from_xyz(c.pos[0], 0.0, c.pos[1]),
+        MeshMaterial3d(assets.cel_unit_mat.clone()),
+        Transform::from_xyz(c.pos[0], world_terrain_height(c.pos[0], c.pos[1]).max(0.08), c.pos[1]),
         CaravanVisual,
         WorldSceneEntity,
     ));
@@ -1350,8 +1385,8 @@ fn spawn_world_map_scene(
     let w = &campaign.world.warband;
     commands.spawn((
         Mesh3d(assets.warband_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
-        Transform::from_xyz(w.pos[0], 0.0, w.pos[1]),
+        MeshMaterial3d(assets.cel_unit_mat.clone()),
+        Transform::from_xyz(w.pos[0], world_terrain_height(w.pos[0], w.pos[1]).max(0.08), w.pos[1]),
         if w.alive {
             Visibility::Inherited
         } else {
@@ -1365,8 +1400,8 @@ fn spawn_world_map_scene(
     let sh = &campaign.world.storm_hunter;
     commands.spawn((
         Mesh3d(assets.storm_hunter_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
-        Transform::from_xyz(sh.pos[0], 0.0, sh.pos[1]),
+        MeshMaterial3d(assets.cel_unit_mat.clone()),
+        Transform::from_xyz(sh.pos[0], world_terrain_height(sh.pos[0], sh.pos[1]).max(0.08), sh.pos[1]),
         if sh.alive {
             Visibility::Inherited
         } else {
@@ -1463,7 +1498,8 @@ fn spawn_world_map_scene(
         } else {
             Color::srgb(1.0, 0.56, 0.52)
         };
-        spawn_floating_label(&mut commands, font, &s.name, col, MapLabelTarget::Settlement(idx));
+        let s_lbl = localize_settlement_name(&s.name, campaign.lang == Language::Ru);
+        spawn_floating_label(&mut commands, font, s_lbl, col, MapLabelTarget::Settlement(idx));
     }
     spawn_floating_label(
         &mut commands,
@@ -1496,8 +1532,8 @@ fn spawn_world_map_scene(
         };
         commands.spawn((
             Mesh3d(mesh),
-            MeshMaterial3d(assets.normal_mat.clone()),
-            Transform::from_xyz(lord.pos[0], 0.0, lord.pos[1]).with_scale(Vec3::splat(1.15)),
+            MeshMaterial3d(assets.cel_unit_mat.clone()),
+            Transform::from_xyz(lord.pos[0], world_terrain_height(lord.pos[0], lord.pos[1]).max(0.08), lord.pos[1]).with_scale(Vec3::splat(1.15)),
             Visibility::Inherited,
             AiLordVisual { index: idx },
             WorldSceneEntity,
@@ -2390,8 +2426,9 @@ fn update_world_map_sim(
     for ev in campaign.world.events.clone() {
         match ev {
             WorldEvent::CaravanDelivered { settlement_name } => {
+                let loc_name = localize_settlement_name(&settlement_name, lang == Language::Ru);
                 campaign.banner_text = format!(
-                    "{}: {settlement_name}",
+                    "{}: {loc_name}",
                     lang.t("КАРАВАН ДОСТАВИЛ ТОВАРЫ В", "CARAVAN DELIVERED GOODS TO")
                 );
                 campaign.banner_timer = 1.6;
@@ -2827,7 +2864,7 @@ fn update_world_hud(
     };
 
     let left_text = format!(
-        "EYDORA — MVP 0.1 ({})\n\
+        "EYDORA v0.12 ({})\n\
          FPS: {:.0}  |  {} {}, {:02.0}:00 [{}]  |  [L] {}\n\
          {}: {} {} ({}) | XP {}/{} | {}: {}\n\
          HP: {:.0}/{:.0} | {}: {} | {}: {} | {}: {}\n\
@@ -2883,7 +2920,7 @@ fn update_world_hud(
         format!(
             "\n{} {}: [F1] {} ({}g) | [F2] {} ({}g) | [F3] {} ({}g) | [F4] {}",
             lang.t("ПОСЕЛЕНИЕ", "AT"),
-            s.name,
+            localize_settlement_name(&s.name, lang == Language::Ru),
             lang.t("Найм", "Recruit"),
             s.recruit_cost,
             lang.t("Купить зерно", "Buy Grain"),

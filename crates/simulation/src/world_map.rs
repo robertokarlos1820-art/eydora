@@ -188,6 +188,27 @@ impl StateId {
     }
 }
 
+/// Returns the localized Russian or English display name for any Exile Lands settlement.
+pub fn localize_settlement_name(name: &str, ru: bool) -> &str {
+    if !ru {
+        return name;
+    }
+    match name {
+        "Solhaven" => "Солхейвен",
+        "Oakhaven" => "Дубрава",
+        "Ironhold" => "Железноград",
+        "Aurenport" => "Ауренпорт",
+        "Honeyford" => "Медовый Брод",
+        "Greenvale" => "Зелёный Дол",
+        "Stonebrook" => "Каменный Ручей",
+        "Ashfield" => "Пепельное Поле",
+        "Cinderpit" => "Угольная Яма",
+        "Dawn Fort" => "Форт Рассвета",
+        "Ashen Keep" => "Пепельная Цитадель",
+        other => other,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SettlementKind {
     City,

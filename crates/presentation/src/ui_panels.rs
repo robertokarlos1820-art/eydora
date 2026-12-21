@@ -120,6 +120,7 @@ pub fn spawn_loot_modal(
             },
             BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
             BorderColor(Color::srgb(0.88, 0.72, 0.28)),
+            GlobalZIndex(20),
             ModalRoot,
         ))
         .with_children(|root| {
@@ -263,8 +264,9 @@ pub fn spawn_inventory_modal(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
-            BorderColor(Color::srgb(0.34, 0.58, 0.86)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.97)),
+            BorderColor(Color::srgb(0.84, 0.68, 0.28)),
+            GlobalZIndex(20),
             ModalRoot,
         ))
         .with_children(|root| {
@@ -739,8 +741,9 @@ pub fn spawn_market_quests_modal(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.97)),
             BorderColor(Color::srgb(0.84, 0.68, 0.28)),
+            GlobalZIndex(20),
             ModalRoot,
         ))
         .with_children(|root| {
@@ -1014,8 +1017,9 @@ pub fn spawn_army_modal(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.97)),
             BorderColor(Color::srgb(0.32, 0.72, 0.92)),
+            GlobalZIndex(20),
             ModalRoot,
         ))
         .with_children(|root| {
@@ -1224,8 +1228,9 @@ pub fn spawn_settings_modal(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.97)),
             BorderColor(Color::srgb(0.55, 0.65, 0.85)),
+            GlobalZIndex(20),
             ModalRoot,
         ))
         .with_children(|root| {
@@ -1350,8 +1355,9 @@ pub fn spawn_diplomacy_modal(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.97)),
             BorderColor(Color::srgb(0.84, 0.68, 0.28)),
+            GlobalZIndex(20),
             ModalRoot,
         ))
         .with_children(|root| {
@@ -1612,8 +1618,8 @@ pub fn spawn_main_menu_ui<M: Component>(
             ));
             root.spawn((
                 Text::new(lang.t(
-                    "РАСКОЛОТАЯ БОЖЕСТВЕННОСТЬ  •  v0.11",
-                    "SHATTERED DIVINITY  •  v0.11",
+                    "РАСКОЛОТАЯ БОЖЕСТВЕННОСТЬ  •  v0.12",
+                    "SHATTERED DIVINITY  •  v0.12",
                 )),
                 text_font(15.0),
                 TextColor(Color::srgb(0.84, 0.80, 0.70)),
