@@ -18,7 +18,7 @@ eydora_core = { path = "crates/core" }
 eydora_simulation = { path = "crates/simulation" }
 eydora_content = { path = "crates/content" }
 eydora_presentation = { path = "crates/presentation" }
-bevy = "0.15.3"
+bevy = { version = "0.15.3", features = ["wav"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 

@@ -4,6 +4,7 @@
 pub mod character;
 pub mod combat;
 pub mod command;
+pub mod diplomacy;
 pub mod quests;
 pub mod save;
 pub mod shard;

@@ -9,3 +9,4 @@ eydora_core.workspace = true
 eydora_simulation.workspace = true
 eydora_content.workspace = true
 bevy.workspace = true
+serde_json.workspace = true

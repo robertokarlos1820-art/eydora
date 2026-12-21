@@ -10,9 +10,11 @@ use eydora_content::{
 };
 use eydora_simulation::{
     character::Discipline,
+    diplomacy::DiplomacyState,
     quests::QuestKind,
+    shard::ShardLocation,
     troops::{TroopType, ALL_TROOP_TYPES},
-    world_map::WorldMapSim,
+    world_map::{StateId, WorldMapSim},
 };
 
 use crate::i18n::{
@@ -62,7 +64,14 @@ pub enum UiAction {
     // Settings & Diagnostics modal
     ToggleVsync,
     ToggleLowRes,
+    ToggleMute,
     CloseSettings,
+    // Diplomacy, Governor Dialogue & Siege modal
+    PayTribute(StateId),
+    GiftGrain(StateId),
+    PledgeVassalage(StateId),
+    StartSiege(usize),
+    CloseDiplomacy,
 }
 
 pub fn spawn_loot_modal(
@@ -1011,6 +1020,7 @@ pub fn spawn_settings_modal(
     frame_ms: f64,
     vsync: bool,
     low_res: bool,
+    muted: bool,
 ) {
     let text_font = |size: f32| TextFont {
         font: font.clone(),
@@ -1101,6 +1111,197 @@ pub fn spawn_settings_modal(
                     Color::srgb(0.46, 0.36, 0.22),
                     UiAction::ToggleLowRes,
                 );
+                spawn_action_button(
+                    row,
+                    font,
+                    &format!(
+                        "{}: {}",
+                        lang.t("Звук", "Audio"),
+                        if muted { lang.t("ВЫКЛ", "MUTED") } else { lang.t("ВКЛ", "ON") }
+                    ),
+                    Color::srgb(0.32, 0.32, 0.56),
+                    UiAction::ToggleMute,
+                );
             });
+        });
+}
+
+pub fn spawn_diplomacy_modal(
+    commands: &mut Commands,
+    font: &Handle<Font>,
+    lang: Language,
+    world: &WorldMapSim,
+) {
+    let is_ru = lang == Language::Ru;
+    let text_font = |size: f32| TextFont {
+        font: font.clone(),
+        font_size: size,
+        ..default()
+    };
+    let dip = &world.diplomacy;
+    let solis_st = dip.standing(StateId::KingdomOfSolis).label(is_ru);
+    let dom_st = dip.standing(StateId::IronDominion).label(is_ru);
+    let sworn_lbl = match dip.sworn_faction {
+        Some(StateId::KingdomOfSolis) => lang.t("Королевство Солис", "Kingdom of Solis"),
+        Some(StateId::IronDominion) => lang.t("Железный Доминион", "Iron Dominion"),
+        None => lang.t("Вольный капитан (Изгнанник)", "Free Captain (Exile)"),
+    };
+
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(54.0),
+                left: Val::Percent(12.0),
+                width: Val::Percent(76.0),
+                padding: UiRect::all(Val::Px(16.0)),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(10.0),
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.96)),
+            BorderColor(Color::srgb(0.84, 0.68, 0.28)),
+            ModalRoot,
+        ))
+        .with_children(|root| {
+            root.spawn(Node {
+                width: Val::Percent(100.0),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|hdr| {
+                hdr.spawn((
+                    Text::new(lang.t(
+                        "ДИПЛОМАТИЯ, НАМЕСТНИКИ И ОСАДЫ",
+                        "DIPLOMACY, GOVERNORS & SIEGES",
+                    )),
+                    text_font(16.5),
+                    TextColor(Color::srgb(0.98, 0.86, 0.42)),
+                ));
+                spawn_action_button(
+                    hdr,
+                    font,
+                    lang.t("Закрыть [G]", "Close [G]"),
+                    Color::srgb(0.48, 0.22, 0.22),
+                    UiAction::CloseDiplomacy,
+                );
+            });
+
+            root.spawn((
+                Text::new(format!(
+                    "{}: {} ({:+})   |   {}: {} ({:+})\n{}: {}   |   {}: {}   |   {}: {}",
+                    lang.t("Королевство Солис", "Kingdom of Solis"),
+                    solis_st,
+                    dip.solis_rep,
+                    lang.t("Железный Доминион", "Iron Dominion"),
+                    dom_st,
+                    dip.dominion_rep,
+                    lang.t("Присяга", "Sworn"),
+                    sworn_lbl,
+                    lang.t("Захвачено крепостей", "Captured"),
+                    dip.settlements_captured,
+                    lang.t("Золото", "Gold"),
+                    world.player.gold,
+                )),
+                text_font(13.5),
+                TextColor(Color::srgb(0.88, 0.93, 0.98)),
+            ));
+
+            if let Some(idx) = world.nearby_any_settlement() {
+                let s = &world.settlements[idx];
+                let owner_lbl = if s.owner == StateId::KingdomOfSolis {
+                    lang.t("Королевство Солис", "Kingdom of Solis")
+                } else {
+                    lang.t("Железный Доминион", "Iron Dominion")
+                };
+                let shard_claimed = world.shard.location != ShardLocation::SealedInDungeon;
+                let greeting = DiplomacyState::governor_greeting(
+                    &s.name,
+                    s.owner,
+                    dip.standing(s.owner),
+                    shard_claimed,
+                    is_ru,
+                );
+
+                root.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        padding: UiRect::all(Val::Px(12.0)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.10, 0.12, 0.18, 0.96)),
+                ))
+                .with_children(|panel| {
+                    panel.spawn((
+                        Text::new(format!("{} — [{}]", s.name, owner_lbl)),
+                        text_font(15.0),
+                        TextColor(Color::srgb(0.45, 0.88, 1.0)),
+                    ));
+                    panel.spawn((
+                        Text::new(greeting),
+                        text_font(13.5),
+                        TextColor(Color::srgb(0.95, 0.94, 0.88)),
+                    ));
+
+                    panel
+                        .spawn(Node {
+                            flex_wrap: FlexWrap::Wrap,
+                            column_gap: Val::Px(8.0),
+                            row_gap: Val::Px(8.0),
+                            ..default()
+                        })
+                        .with_children(|btns| {
+                            spawn_action_button(
+                                btns,
+                                font,
+                                lang.t("Заплатить дань (80з -> +20 реп.)", "Pay Tribute (80g -> +20 rep)"),
+                                Color::srgb(0.56, 0.42, 0.14),
+                                UiAction::PayTribute(s.owner),
+                            );
+                            spawn_action_button(
+                                btns,
+                                font,
+                                lang.t("Передать 3 зерна (+15 реп.)", "Gift 3 Grain (+15 rep)"),
+                                Color::srgb(0.22, 0.48, 0.28),
+                                UiAction::GiftGrain(s.owner),
+                            );
+                            spawn_action_button(
+                                btns,
+                                font,
+                                lang.t("Принести вассальную клятву (+100з)", "Pledge Vassalage (+100g)"),
+                                Color::srgb(0.20, 0.38, 0.72),
+                                UiAction::PledgeVassalage(s.owner),
+                            );
+
+                            let player_faction =
+                                dip.sworn_faction.unwrap_or(StateId::KingdomOfSolis);
+                            if s.owner != player_faction {
+                                spawn_action_button(
+                                    btns,
+                                    font,
+                                    lang.t(
+                                        "НАЧАТЬ ШТУРМ / ОСАДУ!",
+                                        "LAY SIEGE / ASSAULT!",
+                                    ),
+                                    Color::srgb(0.78, 0.14, 0.14),
+                                    UiAction::StartSiege(idx),
+                                );
+                            }
+                        });
+                });
+            } else {
+                root.spawn((
+                    Text::new(lang.t(
+                        "Подойдите к любому городу, деревне или крепости (Солиса или Доминиона), чтобы поговорить с наместником, улучшить отношения или начать штурм крепости!",
+                        "Approach any city, village, or fortress (Solis or Dominion) to speak with its governor, conduct diplomacy, or lay siege!",
+                    )),
+                    text_font(13.5),
+                    TextColor(Color::srgb(0.80, 0.84, 0.90)),
+                ));
+            }
         });
 }

@@ -6,6 +6,7 @@
 //! - Low-End First: single persistent Camera3d with Msaa::Off, Tonemapping::None, unlit vertex colors.
 
 use bevy::{
+    audio::AudioSource,
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     prelude::*,
@@ -34,15 +35,18 @@ use eydora_simulation::{
 
 use crate::{
     build_merged_box_mesh,
+    glb_loader::load_embedded_glb,
     i18n::{class_title, climate_label, item_name, shard_location_label, Language},
+    sfx::SfxAssets,
     ui_panels::{
-        load_embedded_cyrillic_font, spawn_army_modal, spawn_inventory_modal, spawn_loot_modal,
-        spawn_market_quests_modal, spawn_settings_modal, ModalRoot, UiAction, UiFont,
+        load_embedded_cyrillic_font, spawn_army_modal, spawn_diplomacy_modal,
+        spawn_inventory_modal, spawn_loot_modal, spawn_market_quests_modal, spawn_settings_modal,
+        ModalRoot, UiAction, UiFont,
     },
     visuals::{
-        build_battle_ground_mesh, build_colossus_battle_mesh, build_hero_body_mesh,
-        build_hero_shield_mesh, build_hero_sword_mesh, build_pine_tree_mesh, build_slash_arc_mesh,
-        build_spark_mesh, build_world_ground_mesh,
+        build_battle_ground_mesh, build_hero_body_mesh, build_hero_shield_mesh,
+        build_hero_sword_mesh, build_pine_tree_mesh, build_slash_arc_mesh, build_spark_mesh,
+        build_world_ground_mesh,
     },
 };
 
@@ -80,6 +84,7 @@ struct CampaignState {
     show_market_panel: bool,
     show_army_panel: bool,
     show_settings_panel: bool,
+    show_diplomacy_panel: bool,
     vsync_enabled: bool,
     low_res_mode: bool,
     modal_dirty: bool,
@@ -291,11 +296,12 @@ pub fn run_prototype_d() {
             show_market_panel: false,
             show_army_panel: false,
             show_settings_panel: false,
+            show_diplomacy_panel: false,
             vsync_enabled: false,
             low_res_mode: false,
             modal_dirty: false,
             banner_text:
-                "EYDORA v0.2 — [I] Инвентарь | [U] Армия (8 типов) | [T] Рынок | [O] Настройки | [L] RU/EN"
+                "EYDORA v0.3 — [G] Дипломатия/Осада | [I] Инвентарь | [U] Армия | [T] Рынок | [O] Настройки/Звук | [L] RU/EN"
                     .to_string(),
             banner_timer: 4.0,
         })
@@ -398,10 +404,12 @@ fn setup_shared_camera_and_assets(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut fonts: ResMut<Assets<Font>>,
+    mut audio_assets: ResMut<Assets<AudioSource>>,
     mut next_state: ResMut<NextState<CampaignScreen>>,
 ) {
     let font_handle = load_embedded_cyrillic_font(&mut fonts);
     commands.insert_resource(UiFont(font_handle));
+    commands.insert_resource(SfxAssets::build(&mut audio_assets));
     // Persistent Low-End First camera (never recreated across scene transitions!)
     commands.spawn((
         Camera3d::default(),
@@ -468,12 +476,10 @@ fn setup_shared_camera_and_assets(
     // World map terrain (hills, winding Great Divide river, Sunken Lake, bridges, trade roads)
     let world_ground_mesh = meshes.add(build_world_ground_mesh(WORLD_HALF_X, WORLD_HALF_Z));
 
-    let solis_city_mesh = meshes.add(build_merged_box_mesh(&[
-        (Vec3::new(0.0, 0.65, 0.0), Vec3::new(3.4, 1.3, 3.4), [0.64, 0.62, 0.56, 1.0]),
-        (Vec3::new(0.0, 1.85, 0.0), Vec3::new(1.5, 1.8, 1.5), [0.74, 0.72, 0.66, 1.0]),
-        (Vec3::new(0.0, 2.95, 0.0), Vec3::new(1.7, 0.55, 1.7), [0.18, 0.42, 0.80, 1.0]),
-        (Vec3::new(0.0, 3.65, 0.0), Vec3::new(0.14, 1.0, 0.14), [0.90, 0.74, 0.24, 1.0]),
-    ]));
+    // Original sculpted low-poly glTF 2.0 (.glb) 3D models embedded in the executable!
+    let solis_city_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/solis_castle.glb"
+    )));
 
     let storm_spire_mesh = meshes.add(build_merged_box_mesh(&[
         (Vec3::new(0.0, 4.6, 0.0), Vec3::new(0.55, 2.4, 0.55), [0.22, 0.85, 1.0, 1.0]),
@@ -488,12 +494,9 @@ fn setup_shared_camera_and_assets(
         (Vec3::new(0.8, 0.92, 0.6), Vec3::new(1.0, 0.30, 0.95), [0.22, 0.46, 0.74, 1.0]),
     ]));
 
-    let iron_city_mesh = meshes.add(build_merged_box_mesh(&[
-        (Vec3::new(0.0, 0.75, 0.0), Vec3::new(3.6, 1.5, 3.6), [0.26, 0.24, 0.26, 1.0]),
-        (Vec3::new(0.0, 2.1, 0.0), Vec3::new(1.6, 2.0, 1.6), [0.20, 0.18, 0.20, 1.0]),
-        (Vec3::new(0.0, 3.25, 0.0), Vec3::new(1.8, 0.55, 1.8), [0.64, 0.16, 0.14, 1.0]),
-        (Vec3::new(0.0, 3.95, 0.0), Vec3::new(0.16, 1.0, 0.16), [0.85, 0.22, 0.18, 1.0]),
-    ]));
+    let iron_city_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/iron_citadel.glb"
+    )));
 
     let solis_fort_mesh = meshes.add(build_merged_box_mesh(&[
         (Vec3::new(0.0, 0.9, 0.0), Vec3::new(2.6, 1.8, 2.6), [0.58, 0.56, 0.52, 1.0]),
@@ -527,7 +530,9 @@ fn setup_shared_camera_and_assets(
         (Vec3::new(0.0, 3.5, 0.0), Vec3::new(1.0, 0.7, 1.0), [0.82, 0.84, 0.88, 1.0]),
     ]));
     let pine_tree_mesh = meshes.add(build_pine_tree_mesh());
-    let colossus_battle_mesh = meshes.add(build_colossus_battle_mesh());
+    let colossus_battle_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/stone_colossus.glb"
+    )));
 
     let player_party_mesh = meshes.add(build_merged_box_mesh(&[
         (Vec3::new(0.0, 0.45, 0.0), Vec3::new(0.85, 0.9, 0.85), [0.20, 0.44, 0.82, 1.0]),
@@ -555,13 +560,8 @@ fn setup_shared_camera_and_assets(
         (Vec3::new(0.38, 2.45, -0.1), Vec3::new(0.70, 0.46, 0.08), [0.76, 0.24, 0.96, 1.0]),
     ]));
 
-    // Giant Stone Colossus World Monster (with glowing amber-emerald Earth Shard core!)
-    let world_monster_mesh = meshes.add(build_merged_box_mesh(&[
-        (Vec3::new(0.0, 0.85, 0.0), Vec3::new(1.6, 1.7, 1.2), [0.42, 0.40, 0.36, 1.0]),
-        (Vec3::new(0.0, 2.35, 0.0), Vec3::new(2.2, 1.6, 1.4), [0.48, 0.46, 0.42, 1.0]),
-        (Vec3::new(0.0, 2.40, 0.74), Vec3::new(0.65, 0.65, 0.20), [0.30, 0.92, 0.46, 1.0]),
-        (Vec3::new(0.0, 3.55, 0.0), Vec3::new(1.0, 0.95, 1.0), [0.36, 0.35, 0.32, 1.0]),
-    ]));
+    // Giant Stone Colossus World Monster (sculpted .glb model with glowing Earth Shard core!)
+    let world_monster_mesh = colossus_battle_mesh.clone();
 
     // Battle & Dungeon meshes
     let battle_ground_mesh = meshes.add(build_battle_ground_mesh(FIELD_HALF_SIZE));
@@ -1180,7 +1180,9 @@ fn spawn_world_map_scene(
 }
 
 fn handle_modal_buttons(
+    mut commands: Commands,
     mut campaign: ResMut<CampaignState>,
+    mut sfx: ResMut<SfxAssets>,
     mut windows: Query<&mut Window>,
     interaction_q: Query<(&Interaction, &UiAction), Changed<Interaction>>,
 ) {
@@ -1410,8 +1412,53 @@ fn handle_modal_buttons(
                 }
                 campaign.modal_dirty = true;
             }
+            UiAction::ToggleMute => {
+                sfx.muted = !sfx.muted;
+                campaign.modal_dirty = true;
+            }
             UiAction::CloseSettings => {
                 campaign.show_settings_panel = false;
+                campaign.modal_dirty = true;
+            }
+            UiAction::PayTribute(state) => {
+                if campaign.world.pay_tribute(state) {
+                    sfx.play(&mut commands, &sfx.coin_trade, 0.55);
+                    campaign.banner_text = lang
+                        .t("Дань уплачена (+20 к репутации)!", "Tribute paid (+20 reputation)!")
+                        .to_string();
+                    campaign.banner_timer = 1.8;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::GiftGrain(state) => {
+                if campaign.world.gift_grain_supplies(state) {
+                    sfx.play(&mut commands, &sfx.coin_trade, 0.55);
+                    campaign.banner_text = lang
+                        .t("Припасы переданы (+15 к репутации)!", "Supplies gifted (+15 reputation)!")
+                        .to_string();
+                    campaign.banner_timer = 1.8;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::PledgeVassalage(state) => {
+                if campaign.world.pledge_vassalage(state) {
+                    sfx.play(&mut commands, &sfx.victory_fanfare, 0.55);
+                    campaign.banner_text = lang
+                        .t("Вассальная клятва принесена! (+100 зол.)", "Vassalage pledged! (+100 gold)")
+                        .to_string();
+                    campaign.banner_timer = 2.4;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::StartSiege(idx) => {
+                if campaign.world.start_siege(idx) {
+                    sfx.play(&mut commands, &sfx.war_cry, 0.70);
+                    campaign.show_diplomacy_panel = false;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::CloseDiplomacy => {
+                campaign.show_diplomacy_panel = false;
                 campaign.modal_dirty = true;
             }
         }
@@ -1422,6 +1469,7 @@ fn rebuild_modal_ui_if_dirty(
     mut commands: Commands,
     mut campaign: ResMut<CampaignState>,
     diagnostics: Res<DiagnosticsStore>,
+    sfx: Res<SfxAssets>,
     ui_font: Res<UiFont>,
     existing_modals: Query<Entity, With<ModalRoot>>,
 ) {
@@ -1442,6 +1490,8 @@ fn rebuild_modal_ui_if_dirty(
         spawn_market_quests_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
     } else if campaign.show_army_panel {
         spawn_army_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
+    } else if campaign.show_diplomacy_panel {
+        spawn_diplomacy_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
     } else if campaign.show_settings_panel {
         let fps = diagnostics
             .get(&FrameTimeDiagnosticsPlugin::FPS)
@@ -1459,6 +1509,7 @@ fn rebuild_modal_ui_if_dirty(
             ms,
             campaign.vsync_enabled,
             campaign.low_res_mode,
+            sfx.muted,
         );
     }
 }
@@ -1560,6 +1611,19 @@ fn update_world_map_sim(
             campaign.show_character_panel = false;
             campaign.show_market_panel = false;
             campaign.show_army_panel = false;
+            campaign.show_diplomacy_panel = false;
+        }
+        campaign.modal_dirty = true;
+    }
+    if keys.just_pressed(KeyCode::KeyG)
+        || (campaign.show_diplomacy_panel && keys.just_pressed(KeyCode::Escape))
+    {
+        campaign.show_diplomacy_panel = !campaign.show_diplomacy_panel;
+        if campaign.show_diplomacy_panel {
+            campaign.show_character_panel = false;
+            campaign.show_market_panel = false;
+            campaign.show_army_panel = false;
+            campaign.show_settings_panel = false;
         }
         campaign.modal_dirty = true;
     }
@@ -1652,6 +1716,7 @@ fn update_world_map_sim(
         || campaign.show_market_panel
         || campaign.show_army_panel
         || campaign.show_settings_panel
+        || campaign.show_diplomacy_panel
     {
         return;
     }
@@ -1974,7 +2039,8 @@ fn update_world_labels_and_minimap(
         || campaign.show_character_panel
         || campaign.show_market_panel
         || campaign.show_army_panel
-        || campaign.show_settings_panel;
+        || campaign.show_settings_panel
+        || campaign.show_diplomacy_panel;
 
     if let Ok((camera, cam_tf)) = cam_q.get_single() {
         for (lbl, mut node, mut vis) in &mut labels_q {
@@ -2206,8 +2272,8 @@ fn update_world_hud(
     }
 
     let legend = lang.t(
-        "КАРТА: WASD | [I] Инвентарь | [U] Армия (8 типов) | [T] Рынок и Задания | [O] Настройки | [L] RU/EN | [F9/F10] Сохр.\nПОСЕЛЕНИЕ: [U] Найм/Улучшение [T] Рынок [F4] Лечение | ПОДЗЕМЕЛЬЯ: [E] Вход | ОСКОЛОК: [F5-F8]",
-        "MAP: WASD | [I] Inventory | [U] Army (8 Types) | [T] Market & Quests | [O] Settings | [L] RU/EN | [F9/F10] Save\nSETTLEMENT: [U] Troops [T] Market [F4] Heal | DUNGEONS: [E] Enter | SHARD: [F5-F8]",
+        "КАРТА: WASD | [G] Дипломатия и Осада | [I] Инвентарь | [U] Армия | [T] Рынок/Задания | [O] Настройки/Звук | [L] RU/EN | [F9/F10] Сохр.\nПОСЕЛЕНИЕ: [G] Наместник/Штурм [U] Найм [T] Рынок [F4] Лечение | ПОДЗЕМЕЛЬЯ: [E] Вход | ОСКОЛОК: [F5-F8]",
+        "MAP: WASD | [G] Diplomacy & Siege | [I] Inventory | [U] Army | [T] Market/Quests | [O] Settings/Audio | [L] RU/EN | [F9/F10] Save\nSETTLEMENT: [G] Governor/Siege [U] Troops [T] Market [F4] Heal | DUNGEONS: [E] Enter | SHARD: [F5-F8]",
     );
     for mut t in &mut legend_q {
         t.0 = legend.to_string();
@@ -2480,6 +2546,7 @@ fn step_dungeon_sim(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     assets: Res<CampaignAssets>,
+    sfx: Res<SfxAssets>,
     mut campaign: ResMut<CampaignState>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -2558,6 +2625,7 @@ fn step_dungeon_sim(
 
         let storm_forged = campaign.world.shard.location == ShardLocation::ForgedIntoWeapon;
         if did_attack_click {
+            sfx.play(&mut commands, &sfx.sword_swing, 0.50);
             spawn_slash_vfx(
                 &mut commands,
                 if storm_forged {
@@ -2574,6 +2642,7 @@ fn step_dungeon_sim(
         }
 
         if boss_just_died {
+            sfx.play(&mut commands, &sfx.victory_fanfare, 0.70);
             campaign.banner_text =
                 "STORM WARDEN DEFEATED! SHARD CLAIMED — Press [Enter] to Return!".to_string();
             campaign.banner_timer = 99.0;
@@ -2586,6 +2655,7 @@ fn step_dungeon_sim(
         for ev in events_copy {
             match ev {
                 CombatEvent::HeroHitEnemy { .. } => {
+                    sfx.play(&mut commands, &sfx.sword_hit, 0.55);
                     spawn_sparks_vfx(
                         &mut commands,
                         assets.spark_mesh.clone(),
@@ -2597,6 +2667,7 @@ fn step_dungeon_sim(
                     );
                 }
                 CombatEvent::EnemyHitHero { .. } => {
+                    sfx.play(&mut commands, &sfx.sword_hit, 0.45);
                     spawn_sparks_vfx(
                         &mut commands,
                         assets.spark_mesh.clone(),
@@ -2608,6 +2679,7 @@ fn step_dungeon_sim(
                     );
                 }
                 CombatEvent::HeroBlocked { .. } => {
+                    sfx.play(&mut commands, &sfx.shield_block, 0.55);
                     spawn_sparks_vfx(
                         &mut commands,
                         assets.spark_mesh.clone(),
@@ -2619,6 +2691,7 @@ fn step_dungeon_sim(
                     );
                 }
                 CombatEvent::HeroParried { .. } => {
+                    sfx.play(&mut commands, &sfx.parry_ring, 0.65);
                     campaign.banner_text = "PERFECT PARRY!".to_string();
                     campaign.banner_timer = 1.1;
                     spawn_sparks_vfx(
@@ -2632,6 +2705,7 @@ fn step_dungeon_sim(
                     );
                 }
                 CombatEvent::ShardPulseCast => {
+                    sfx.play(&mut commands, &sfx.shard_pulse, 0.68);
                     spawn_sparks_vfx(
                         &mut commands,
                         assets.spark_mesh.clone(),
@@ -3295,6 +3369,7 @@ fn step_tactical_battle_sim(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     assets: Res<CampaignAssets>,
+    sfx: Res<SfxAssets>,
     mut campaign: ResMut<CampaignState>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -3394,6 +3469,7 @@ fn step_tactical_battle_sim(
 
         let storm_forged = campaign.world.shard.location == ShardLocation::ForgedIntoWeapon;
         if did_attack_click {
+            sfx.play(&mut commands, &sfx.sword_swing, 0.50);
             spawn_slash_vfx(
                 &mut commands,
                 if storm_forged {
@@ -3417,6 +3493,7 @@ fn step_tactical_battle_sim(
         for ev in events_copy {
             match ev {
                 CommandEvent::HeroHitUnit { .. } => {
+                    sfx.play(&mut commands, &sfx.sword_hit, 0.55);
                     spawn_sparks_vfx(
                         &mut commands,
                         assets.spark_mesh.clone(),
@@ -3428,6 +3505,7 @@ fn step_tactical_battle_sim(
                     );
                 }
                 CommandEvent::HeroBlocked { .. } => {
+                    sfx.play(&mut commands, &sfx.shield_block, 0.55);
                     spawn_sparks_vfx(
                         &mut commands,
                         assets.spark_mesh.clone(),
@@ -3439,6 +3517,7 @@ fn step_tactical_battle_sim(
                     );
                 }
                 CommandEvent::HeroParried => {
+                    sfx.play(&mut commands, &sfx.parry_ring, 0.65);
                     campaign.banner_text = "PERFECT PARRY!".to_string();
                     campaign.banner_timer = 1.0;
                     spawn_sparks_vfx(
@@ -3452,6 +3531,7 @@ fn step_tactical_battle_sim(
                     );
                 }
                 CommandEvent::ShardPulseCast => {
+                    sfx.play(&mut commands, &sfx.shard_pulse, 0.68);
                     campaign.banner_text = "STORM SHARD PULSE!".to_string();
                     campaign.banner_timer = 1.0;
                     spawn_sparks_vfx(
@@ -3465,6 +3545,7 @@ fn step_tactical_battle_sim(
                     );
                 }
                 CommandEvent::WarCryCast => {
+                    sfx.play(&mut commands, &sfx.war_cry, 0.68);
                     spawn_sparks_vfx(
                         &mut commands,
                         assets.spark_mesh.clone(),
@@ -3476,6 +3557,7 @@ fn step_tactical_battle_sim(
                     );
                 }
                 CommandEvent::StormDashCast => {
+                    sfx.play(&mut commands, &sfx.storm_dash, 0.62);
                     spawn_slash_vfx(
                         &mut commands,
                         assets.slash_storm_mesh.clone(),
@@ -3496,6 +3578,7 @@ fn step_tactical_battle_sim(
                     );
                 }
                 CommandEvent::Victory => {
+                    sfx.play(&mut commands, &sfx.victory_fanfare, 0.72);
                     campaign.banner_text = "VICTORY! Press [Enter] to Return to Global Map".to_string();
                     campaign.banner_timer = 99.0;
                 }

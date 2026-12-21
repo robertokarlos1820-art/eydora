@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     character::HeroCharacter,
+    diplomacy::DiplomacyState,
     quests::{initial_mvp_quests, DynamicQuest, QuestKind},
     shard::{DivineShard, ShardApplication, ShardLocation},
     troops::{ArmyRoster, TroopType},
@@ -119,6 +120,7 @@ pub struct PendingEncounter {
     pub enemy_vanguard: usize,
     pub enemy_skirmishers: usize,
     pub is_colossus: bool,
+    pub siege_settlement_idx: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -151,6 +153,7 @@ pub enum WorldEvent {
     QuestCompleted { title_ru: String, reward_gold: i32 },
     FlameShardClaimed,
     EarthShardClaimed,
+    SettlementCaptured { settlement_name: String, new_owner: StateId },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -170,6 +173,8 @@ pub struct WorldMapSim {
     pub storm_hunter: EnemyWarband,
     pub world_monster: EnemyWarband,
     pub quests: Vec<DynamicQuest>,
+    #[serde(default)]
+    pub diplomacy: DiplomacyState,
     pub player: PlayerParty,
     pub encounter_cooldown: f32,
     #[serde(skip)]
@@ -396,6 +401,7 @@ impl WorldMapSim {
             storm_hunter,
             world_monster,
             quests: initial_mvp_quests(),
+            diplomacy: DiplomacyState::default(),
             player,
             encounter_cooldown: 0.0,
             pending_encounter: None,
@@ -719,6 +725,71 @@ impl WorldMapSim {
         true
     }
 
+    pub fn pay_tribute(&mut self, state: StateId) -> bool {
+        if self.player.gold < 80 {
+            return false;
+        }
+        self.player.gold -= 80;
+        self.diplomacy.adjust_rep(state, 20);
+        true
+    }
+
+    pub fn nearby_any_settlement(&self) -> Option<usize> {
+        self.settlements.iter().enumerate().find_map(|(idx, s)| {
+            let dist = (s.pos[0] - self.player.pos[0]).hypot(s.pos[1] - self.player.pos[1]);
+            (dist <= 5.2).then_some(idx)
+        })
+    }
+
+    pub fn gift_grain_supplies(&mut self, state: StateId) -> bool {
+        let g_idx = TradeGood::Grain.index();
+        if self.player.cargo[g_idx] < 3 {
+            return false;
+        }
+        self.player.cargo[g_idx] -= 3;
+        self.player.grain = self.player.cargo[g_idx];
+        self.diplomacy.adjust_rep(state, 15);
+        true
+    }
+
+    pub fn pledge_vassalage(&mut self, state: StateId) -> bool {
+        if self.diplomacy.rep(state) < 20 || self.diplomacy.sworn_faction == Some(state) {
+            return false;
+        }
+        self.diplomacy.sworn_faction = Some(state);
+        self.diplomacy.adjust_rep(state, 15);
+        self.player.gold += 100;
+        true
+    }
+
+    /// Initiate a 3D Fortress/City Siege against an enemy settlement!
+    pub fn start_siege(&mut self, settlement_idx: usize) -> bool {
+        let Some(s) = self.settlements.get(settlement_idx) else {
+            return false;
+        };
+        let player_faction = self.diplomacy.sworn_faction.unwrap_or(StateId::KingdomOfSolis);
+        if s.owner == player_faction {
+            return false;
+        }
+        let (vanguard, skirmishers) = match s.kind {
+            SettlementKind::City => (9, 7),
+            SettlementKind::Fortress => (7, 6),
+            SettlementKind::Village => (5, 4),
+        };
+        let s_name = s.name.clone();
+        self.pending_encounter = Some(PendingEncounter {
+            warband_id: EntityId(5000 + settlement_idx as u64),
+            enemy_vanguard: vanguard,
+            enemy_skirmishers: skirmishers,
+            is_colossus: false,
+            siege_settlement_idx: Some(settlement_idx),
+        });
+        self.events.push(WorldEvent::EncounterStarted {
+            warband_name: format!("Siege of {s_name}"),
+        });
+        true
+    }
+
     pub fn apply_battle_outcome(&mut self, outcome: BattleOutcome) {
         self.pending_encounter = None;
         self.encounter_cooldown = 3.0;
@@ -769,6 +840,28 @@ impl WorldMapSim {
                     if let QuestKind::SlayWorldMonster { slain, .. } = &mut q.kind {
                         *slain = true;
                     }
+                }
+            } else if outcome.warband_id.0 >= 5000 {
+                let s_idx = (outcome.warband_id.0 - 5000) as usize;
+                let new_owner = self.diplomacy.sworn_faction.unwrap_or(StateId::KingdomOfSolis);
+                if let Some(s) = self.settlements.get_mut(s_idx) {
+                    let old_owner = s.owner;
+                    s.owner = new_owner;
+                    let captured_name = s.name.clone();
+                    self.diplomacy.settlements_captured += 1;
+                    self.diplomacy.adjust_rep(new_owner, 20);
+                    self.diplomacy.adjust_rep(old_owner, -25);
+                    self.player.gold += 250;
+                    let extra_loot = roll_battle_loot(
+                        self.day as u64 * 131 + s_idx as u64 * 37,
+                        2,
+                        2,
+                    );
+                    self.pending_loot.extend(extra_loot);
+                    self.events.push(WorldEvent::SettlementCaptured {
+                        settlement_name: captured_name,
+                        new_owner,
+                    });
                 }
             }
         } else if outcome.retreated {
@@ -878,6 +971,7 @@ impl WorldMapSim {
                 enemy_vanguard: self.warband.vanguard,
                 enemy_skirmishers: self.warband.skirmishers,
                 is_colossus: false,
+                siege_settlement_idx: None,
             });
             self.events.push(WorldEvent::EncounterStarted {
                 warband_name: self.warband.name.clone(),
@@ -920,6 +1014,7 @@ impl WorldMapSim {
                     enemy_vanguard: self.storm_hunter.vanguard,
                     enemy_skirmishers: self.storm_hunter.skirmishers,
                     is_colossus: false,
+                    siege_settlement_idx: None,
                 });
                 self.events.push(WorldEvent::EncounterStarted {
                     warband_name: self.storm_hunter.name.clone(),
@@ -953,6 +1048,7 @@ impl WorldMapSim {
                     enemy_vanguard: self.world_monster.vanguard,
                     enemy_skirmishers: self.world_monster.skirmishers,
                     is_colossus: true,
+                    siege_settlement_idx: None,
                 });
                 self.events.push(WorldEvent::EncounterStarted {
                     warband_name: self.world_monster.name.clone(),
@@ -1086,5 +1182,34 @@ mod tests {
         assert_eq!(forts, 2);
         assert!(world.world_monster.alive);
         assert_eq!(world.quests.len(), 3);
+    }
+
+    #[test]
+    fn siege_victory_captures_enemy_fortress_and_updates_diplomacy() {
+        let mut world = WorldMapSim::new();
+        // Find an Iron Dominion fortress (Ashen Keep)
+        let idx = world
+            .settlements
+            .iter()
+            .position(|s| s.owner == StateId::IronDominion && s.kind == SettlementKind::Fortress)
+            .expect("dominion fortress");
+        assert!(world.start_siege(idx));
+        let enc = world.pending_encounter.expect("siege encounter");
+        assert_eq!(enc.siege_settlement_idx, Some(idx));
+
+        let gold_before = world.player.gold;
+        world.apply_battle_outcome(BattleOutcome {
+            warband_id: enc.warband_id,
+            victory: true,
+            retreated: false,
+            hero_hp_left: 95.0,
+            surviving_vanguard: 5,
+            surviving_skirmishers: 4,
+            enemy_vanguard_left: 0,
+            enemy_skirmishers_left: 0,
+        });
+        assert_eq!(world.settlements[idx].owner, StateId::KingdomOfSolis);
+        assert_eq!(world.diplomacy.settlements_captured, 1);
+        assert!(world.player.gold >= gold_before + 300);
     }
 }
