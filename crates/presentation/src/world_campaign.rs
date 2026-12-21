@@ -11,7 +11,7 @@ use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     prelude::*,
-    window::{PresentMode, WindowResolution},
+    window::{MonitorSelection, PresentMode, WindowPosition, WindowResolution},
 };
 use eydora_content::GraphicsProfileConfig;
 use eydora_core::EntityId;
@@ -29,8 +29,9 @@ use eydora_simulation::{
     },
     troops::{ArmyRoster, TroopType},
     world_map::{
-        world_terrain_height, BattleBiome, BattleOutcome, PendingEncounter, PoiKind,
-        SettlementKind, StateId, WorldEvent, WorldMapSim, WORLD_HALF_X, WORLD_HALF_Z,
+        world_river_x, world_terrain_height, BattleBiome, BattleOutcome, HeroOrigin,
+        PendingEncounter, PoiKind, SettlementKind, StateId, WorldEvent, WorldMapSim,
+        WORLD_BRIDGE_ZS, WORLD_HALF_X, WORLD_HALF_Z,
     },
 };
 
@@ -53,7 +54,7 @@ use crate::{
         build_hero_leg_mesh, build_hero_shield_mesh, build_hero_sword_mesh, build_pine_tree_mesh,
         build_poi_mesh, build_ruined_column_mesh, build_shadow_disc_mesh,
         build_siege_fortress_mesh, build_siege_wall_mesh, build_slash_arc_mesh, build_spark_mesh,
-        build_world_ground_mesh,
+        build_stone_bridge_mesh, build_world_ground_mesh,
     },
 };
 
@@ -142,6 +143,7 @@ struct CampaignAssets {
     poi_font_mesh: Handle<Mesh>,
     poi_shrine_mesh: Handle<Mesh>,
     poi_ruins_mesh: Handle<Mesh>,
+    bridge_mesh: Handle<Mesh>,
     sanctum_mesh: Handle<Mesh>,
     ashen_forge_mesh: Handle<Mesh>,
     storm_spire_mesh: Handle<Mesh>,
@@ -353,11 +355,12 @@ pub fn run_prototype_d() {
         .add_plugins((
             DefaultPlugins.set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "EYDORA — Расколотая Божественность (v0.6)".into(),
+                    title: "EYDORA — Расколотая Божественность (v0.11)".into(),
                     resolution: WindowResolution::new(
                         config.default_window_width,
                         config.default_window_height,
                     ),
+                    position: WindowPosition::Centered(MonitorSelection::Primary),
                     present_mode: PresentMode::AutoNoVsync,
                     ..default()
                 }),
@@ -640,6 +643,7 @@ fn setup_shared_camera_and_assets(
     let poi_font_mesh = meshes.add(build_poi_mesh(PoiKind::HealingFont));
     let poi_shrine_mesh = meshes.add(build_poi_mesh(PoiKind::ExperienceShrine));
     let poi_ruins_mesh = meshes.add(build_poi_mesh(PoiKind::TreasureRuins));
+    let bridge_mesh = meshes.add(build_stone_bridge_mesh());
 
     // Sunken Sanctum (Dungeon 1 - Cyan Storm Crystal)
     let sanctum_mesh = meshes.add(build_merged_box_mesh(&[
@@ -851,6 +855,7 @@ fn setup_shared_camera_and_assets(
         poi_font_mesh,
         poi_shrine_mesh,
         poi_ruins_mesh,
+        bridge_mesh,
         sanctum_mesh,
         ashen_forge_mesh,
         storm_spire_mesh,
@@ -895,28 +900,45 @@ fn spawn_menu_backdrop(
     sfx: &SfxAssets,
 ) {
     sfx.spawn_loop(commands, &sfx.world_ambience, 0.14, MenuSceneEntity);
+    // Stylized cel-shaded world terrain + Solhaven Acropolis diorama right in front of the menu camera!
     commands.spawn((
         Mesh3d(assets.world_ground_mesh.clone()),
-        MeshMaterial3d(assets.ground_mat.clone()),
+        MeshMaterial3d(assets.cel_ground_mat.clone()),
         Transform::default(),
         MenuSceneEntity,
     ));
+    let sy = world_terrain_height(-42.0, -11.0).max(0.05);
+    commands
+        .spawn((
+            Mesh3d(assets.solhaven_mesh.clone()),
+            MeshMaterial3d(assets.cel_unit_mat.clone()),
+            Transform::from_xyz(-42.0, sy, -11.0).with_scale(Vec3::splat(1.35)),
+            MenuSceneEntity,
+        ))
+        .with_children(|p| {
+            p.spawn((
+                Mesh3d(assets.shadow_disc_mesh.clone()),
+                MeshMaterial3d(assets.shadow_mat.clone()),
+                Transform::default().with_scale(Vec3::splat(3.6)),
+            ));
+        });
+    for &(tx, tz) in &[
+        (-48.0, -6.0), (-50.0, -14.0), (-36.0, -5.0), (-34.0, -16.0),
+        (-45.0, -18.0), (-39.0, -3.0), (-52.0, -9.0), (-32.0, -11.0),
+    ] {
+        let ty = world_terrain_height(tx, tz).max(0.05);
+        commands.spawn((
+            Mesh3d(assets.pine_tree_mesh.clone()),
+            MeshMaterial3d(assets.cel_unit_mat.clone()),
+            Transform::from_xyz(tx, ty, tz).with_scale(Vec3::splat(1.3)),
+            MenuSceneEntity,
+        ));
+    }
+    let fy = world_terrain_height(-36.0, -14.0).max(0.08);
     commands.spawn((
-        Mesh3d(assets.solis_city_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
-        Transform::from_xyz(-18.0, 0.0, -5.0),
-        MenuSceneEntity,
-    ));
-    commands.spawn((
-        Mesh3d(assets.iron_city_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
-        Transform::from_xyz(22.0, 0.0, 10.0),
-        MenuSceneEntity,
-    ));
-    commands.spawn((
-        Mesh3d(assets.colossus_battle_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
-        Transform::from_xyz(-4.0, 0.0, 2.0).with_scale(Vec3::splat(1.2)),
+        Mesh3d(assets.poi_font_mesh.clone()),
+        MeshMaterial3d(assets.cel_unit_mat.clone()),
+        Transform::from_xyz(-36.0, fy, -14.0).with_scale(Vec3::splat(1.2)),
         MenuSceneEntity,
     ));
 }
@@ -952,9 +974,9 @@ fn spawn_character_create_scene(
 }
 
 fn update_menu_camera(time: Res<Time>, mut cam_q: Query<&mut Transform, With<Camera3d>>) {
-    let t = time.elapsed_secs() * 0.14;
-    let focus = Vec3::new(-4.0, 1.5, 0.0);
-    let pos = Vec3::new(focus.x + t.cos() * 28.0, 16.5, focus.z + t.sin() * 28.0);
+    let t = time.elapsed_secs() * 0.16;
+    let focus = Vec3::new(-42.0, 2.2, -11.0);
+    let pos = Vec3::new(focus.x + t.cos() * 20.0, 12.5, focus.z + t.sin() * 20.0);
     for mut tf in &mut cam_q {
         *tf = Transform::from_translation(pos).looking_at(focus, Vec3::Y);
     }
@@ -975,6 +997,25 @@ fn handle_menu_buttons(
     interaction_q: Query<(&Interaction, &UiAction), Changed<Interaction>>,
 ) {
     let mut lang_toggled = keys.just_pressed(KeyCode::KeyL);
+
+    // Keyboard [Enter] shortcut for fast menu navigation
+    if keys.just_pressed(KeyCode::Enter) {
+        if *state.get() == CampaignScreen::MainMenu {
+            sfx.play(&mut commands, &sfx.ui_click, 0.55);
+            next_state.set(CampaignScreen::CharacterCreate);
+            return;
+        } else if *state.get() == CampaignScreen::CharacterCreate {
+            sfx.play(&mut commands, &sfx.victory_fanfare, 0.65);
+            campaign.world = WorldMapSim::new_with_origin(HeroOrigin::SolisKnight);
+            campaign.show_character_panel = false;
+            campaign.show_market_panel = false;
+            campaign.show_army_panel = false;
+            campaign.show_settings_panel = false;
+            campaign.show_diplomacy_panel = false;
+            next_state.set(CampaignScreen::WorldMap);
+            return;
+        }
+    }
 
     for (interaction, action) in &interaction_q {
         if *interaction != Interaction::Pressed {
@@ -1097,6 +1138,17 @@ fn spawn_world_map_scene(
         Transform::default(),
         WorldSceneEntity,
     ));
+
+    // Three real 3D Arched Stone Bridges with parapets & glowing lanterns over the Great Divide River!
+    for bz in WORLD_BRIDGE_ZS {
+        let bx = world_river_x(bz);
+        commands.spawn((
+            Mesh3d(assets.bridge_mesh.clone()),
+            MeshMaterial3d(assets.cel_stone_mat.clone()),
+            Transform::from_xyz(bx, 0.0, bz),
+            WorldSceneEntity,
+        ));
+    }
 
     // Classical Titan Quest ruined columns framing Sunken Sanctum [-22, 33]
     for (cx, cz) in [(-25.5, 29.5), (-18.5, 29.5), (-25.5, 36.5), (-18.5, 36.5)] {

@@ -1612,8 +1612,8 @@ pub fn spawn_main_menu_ui<M: Component>(
             ));
             root.spawn((
                 Text::new(lang.t(
-                    "РАСКОЛОТАЯ БОЖЕСТВЕННОСТЬ  •  v0.6",
-                    "SHATTERED DIVINITY  •  v0.6",
+                    "РАСКОЛОТАЯ БОЖЕСТВЕННОСТЬ  •  v0.11",
+                    "SHATTERED DIVINITY  •  v0.11",
                 )),
                 text_font(15.0),
                 TextColor(Color::srgb(0.84, 0.80, 0.70)),

@@ -289,26 +289,13 @@ pub fn build_world_ground_mesh(world_half_x: f32, world_half_z: f32) -> Mesh {
 
     // Recessed slate-teal water plane at y = -0.22 filling the river gorge & Sunken Lake
     let water_y = -0.22;
-    let w_col = Some([0.24, 0.50, 0.64]);
+    let w_col = Some([0.18, 0.44, 0.58]);
     let w00 = Vec3::new(-ext_x, water_y, -ext_z);
     let w10 = Vec3::new(ext_x, water_y, -ext_z);
     let w01 = Vec3::new(-ext_x, water_y, ext_z);
     let w11 = Vec3::new(ext_x, water_y, ext_z);
     push_tri(w00, w01, w10, w_col);
     push_tri(w10, w01, w11, w_col);
-
-    // Three wide arched stone bridges over the Great Divide River
-    let bridge_col = Some([0.66, 0.60, 0.50]);
-    for bz in WORLD_BRIDGE_ZS {
-        let bx = world_river_x(bz);
-        let bw = 8.4_f32;
-        let b0 = Vec3::new(bx - bw * 0.5, 0.25, bz - 1.9);
-        let b1 = Vec3::new(bx + bw * 0.5, 0.25, bz - 1.9);
-        let b2 = Vec3::new(bx - bw * 0.5, 0.25, bz + 1.9);
-        let b3 = Vec3::new(bx + bw * 0.5, 0.25, bz + 1.9);
-        push_tri(b0, b2, b1, bridge_col);
-        push_tri(b1, b2, b3, bridge_col);
-    }
 
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
@@ -573,6 +560,34 @@ pub fn build_slash_arc_mesh(color: [f32; 4]) -> Mesh {
         ));
     }
     build_merged_box_mesh(&parts)
+}
+
+/// Real 3D Arched Stone Bridge with stone piers, parapets, cobblestone deck & glowing bronze lanterns!
+pub fn build_stone_bridge_mesh() -> Mesh {
+    let stone = [0.68, 0.63, 0.54, 1.0];
+    let dark_stone = [0.48, 0.44, 0.38, 1.0];
+    let lantern = [1.0, 0.84, 0.34, 1.0];
+    build_merged_box_mesh(&[
+        // Arched cobblestone roadway (center slightly raised)
+        (Vec3::new(0.0, 0.42, 0.0), Vec3::new(4.8, 0.36, 3.6), stone),
+        (Vec3::new(-3.4, 0.22, 0.0), Vec3::new(2.8, 0.34, 3.6), stone),
+        (Vec3::new(3.4, 0.22, 0.0), Vec3::new(2.8, 0.34, 3.6), stone),
+        // Stone piers plunging into the river gorge
+        (Vec3::new(-2.4, -0.55, 0.0), Vec3::new(1.1, 1.7, 3.8), dark_stone),
+        (Vec3::new(2.4, -0.55, 0.0), Vec3::new(1.1, 1.7, 3.8), dark_stone),
+        // Twin stone parapets (railings)
+        (Vec3::new(0.0, 0.88, -1.65), Vec3::new(9.2, 0.65, 0.36), dark_stone),
+        (Vec3::new(0.0, 0.88, 1.65), Vec3::new(9.2, 0.65, 0.36), dark_stone),
+        // 4 bridgehead pillars with glowing lanterns
+        (Vec3::new(-4.4, 1.15, -1.65), Vec3::new(0.62, 1.25, 0.62), stone),
+        (Vec3::new(4.4, 1.15, -1.65), Vec3::new(0.62, 1.25, 0.62), stone),
+        (Vec3::new(-4.4, 1.15, 1.65), Vec3::new(0.62, 1.25, 0.62), stone),
+        (Vec3::new(4.4, 1.15, 1.65), Vec3::new(0.62, 1.25, 0.62), stone),
+        (Vec3::new(-4.4, 1.92, -1.65), Vec3::new(0.36, 0.36, 0.36), lantern),
+        (Vec3::new(4.4, 1.92, -1.65), Vec3::new(0.36, 0.36, 0.36), lantern),
+        (Vec3::new(-4.4, 1.92, 1.65), Vec3::new(0.36, 0.36, 0.36), lantern),
+        (Vec3::new(4.4, 1.92, 1.65), Vec3::new(0.36, 0.36, 0.36), lantern),
+    ])
 }
 
 /// Small crisp spark cube for hit/block/parry/magic bursts.
