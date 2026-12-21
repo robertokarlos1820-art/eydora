@@ -46,12 +46,12 @@ impl UiIcons {
         match item.slot {
             ItemSlot::Weapon => match item.rarity {
                 ItemRarity::Common => self.sword_common.clone(),
-                ItemRarity::Uncommon | ItemRarity::Rare => self.sword_rare.clone(),
+                ItemRarity::Sturdy | ItemRarity::Rare => self.sword_rare.clone(),
                 ItemRarity::Epic | ItemRarity::Legendary => self.sword_epic.clone(),
             },
             ItemSlot::Armor => match item.rarity {
                 ItemRarity::Common => self.armor_leather.clone(),
-                ItemRarity::Uncommon | ItemRarity::Rare => self.armor_plate.clone(),
+                ItemRarity::Sturdy | ItemRarity::Rare => self.armor_plate.clone(),
                 ItemRarity::Epic | ItemRarity::Legendary => self.armor_epic.clone(),
             },
             ItemSlot::Shield => match item.rarity {
