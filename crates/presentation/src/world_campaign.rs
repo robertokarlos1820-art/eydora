@@ -6,6 +6,7 @@
 //! - Low-End First: single persistent Camera3d with Msaa::Off, Tonemapping::None, unlit vertex colors.
 
 use bevy::{
+    app::AppExit,
     audio::AudioSource,
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
@@ -41,9 +42,10 @@ use crate::{
     sfx::{AmbienceAudio, SfxAssets},
     textures::{build_painted_ground_texture, build_stone_steel_texture},
     ui_panels::{
-        load_embedded_cyrillic_font, spawn_army_modal, spawn_diplomacy_modal,
-        spawn_inventory_modal, spawn_loot_modal, spawn_market_quests_modal, spawn_settings_modal,
-        spawn_world_toolbar, ModalRoot, UiAction, UiFont,
+        load_embedded_cyrillic_font, spawn_army_modal, spawn_character_create_ui,
+        spawn_diplomacy_modal, spawn_inventory_modal, spawn_loot_modal, spawn_main_menu_ui,
+        spawn_market_quests_modal, spawn_settings_modal, spawn_world_toolbar, ModalRoot, UiAction,
+        UiFont,
     },
     visuals::{
         build_battle_ground_mesh, build_hero_body_mesh, build_hero_shield_mesh,
@@ -59,10 +61,15 @@ const FIXED_DT: f32 = 1.0 / 60.0;
 enum CampaignScreen {
     #[default]
     Loading,
+    MainMenu,
+    CharacterCreate,
     WorldMap,
     TacticalBattle,
     Dungeon,
 }
+
+#[derive(Component)]
+struct MenuSceneEntity;
 
 #[derive(Component)]
 struct WorldSceneEntity;
@@ -310,14 +317,14 @@ pub fn run_prototype_d() {
             low_res_mode: false,
             modal_dirty: false,
             banner_text:
-                "EYDORA v0.3 — [G] Дипломатия/Осада | [I] Инвентарь | [U] Армия | [T] Рынок | [O] Настройки/Звук | [L] RU/EN"
+                "EYDORA v0.6 — [G] Дипломатия/Осада | [I] Инвентарь | [U] Армия | [T] Рынок | [O] Настройки/Звук | [L] RU/EN"
                     .to_string(),
             banner_timer: 4.0,
         })
         .add_plugins((
             DefaultPlugins.set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "EYDORA — MVP 0.1 (Земли Изгнанников)".into(),
+                    title: "EYDORA — Расколотая Божественность (v0.6)".into(),
                     resolution: WindowResolution::new(
                         config.default_window_width,
                         config.default_window_height,
@@ -331,6 +338,26 @@ pub fn run_prototype_d() {
         ))
         .init_state::<CampaignScreen>()
         .add_systems(Startup, setup_shared_camera_and_assets)
+        // Main Menu & Character Creation lifecycle
+        .add_systems(OnEnter(CampaignScreen::MainMenu), spawn_main_menu_scene)
+        .add_systems(
+            OnExit(CampaignScreen::MainMenu),
+            despawn_marked::<MenuSceneEntity>,
+        )
+        .add_systems(
+            OnEnter(CampaignScreen::CharacterCreate),
+            spawn_character_create_scene,
+        )
+        .add_systems(
+            OnExit(CampaignScreen::CharacterCreate),
+            despawn_marked::<MenuSceneEntity>,
+        )
+        .add_systems(
+            Update,
+            (handle_menu_buttons, update_menu_camera).run_if(
+                in_state(CampaignScreen::MainMenu).or(in_state(CampaignScreen::CharacterCreate)),
+            ),
+        )
         // World Map lifecycle
         .add_systems(OnEnter(CampaignScreen::WorldMap), spawn_world_map_scene)
         .add_systems(
@@ -812,7 +839,169 @@ fn setup_shared_camera_and_assets(
         pulse_ring_mesh,
     });
 
-    next_state.set(CampaignScreen::WorldMap);
+    next_state.set(CampaignScreen::MainMenu);
+}
+
+fn spawn_menu_backdrop(
+    commands: &mut Commands,
+    assets: &CampaignAssets,
+    sfx: &SfxAssets,
+) {
+    sfx.spawn_loop(commands, &sfx.world_ambience, 0.14, MenuSceneEntity);
+    commands.spawn((
+        Mesh3d(assets.world_ground_mesh.clone()),
+        MeshMaterial3d(assets.ground_mat.clone()),
+        Transform::default(),
+        MenuSceneEntity,
+    ));
+    commands.spawn((
+        Mesh3d(assets.solis_city_mesh.clone()),
+        MeshMaterial3d(assets.normal_mat.clone()),
+        Transform::from_xyz(-18.0, 0.0, -5.0),
+        MenuSceneEntity,
+    ));
+    commands.spawn((
+        Mesh3d(assets.iron_city_mesh.clone()),
+        MeshMaterial3d(assets.normal_mat.clone()),
+        Transform::from_xyz(22.0, 0.0, 10.0),
+        MenuSceneEntity,
+    ));
+    commands.spawn((
+        Mesh3d(assets.colossus_battle_mesh.clone()),
+        MeshMaterial3d(assets.normal_mat.clone()),
+        Transform::from_xyz(-4.0, 0.0, 2.0).with_scale(Vec3::splat(1.2)),
+        MenuSceneEntity,
+    ));
+}
+
+fn spawn_main_menu_scene(
+    mut commands: Commands,
+    campaign: Res<CampaignState>,
+    assets: Res<CampaignAssets>,
+    sfx: Res<SfxAssets>,
+    ui_font: Res<UiFont>,
+) {
+    spawn_menu_backdrop(&mut commands, &assets, &sfx);
+    let has_save = std::path::Path::new(DEFAULT_SAVE_PATH).exists();
+    spawn_main_menu_ui(&mut commands, &ui_font.0, campaign.lang, has_save, MenuSceneEntity);
+}
+
+fn spawn_character_create_scene(
+    mut commands: Commands,
+    campaign: Res<CampaignState>,
+    assets: Res<CampaignAssets>,
+    sfx: Res<SfxAssets>,
+    icons: Res<UiIcons>,
+    ui_font: Res<UiFont>,
+) {
+    spawn_menu_backdrop(&mut commands, &assets, &sfx);
+    spawn_character_create_ui(
+        &mut commands,
+        &ui_font.0,
+        &icons,
+        campaign.lang,
+        MenuSceneEntity,
+    );
+}
+
+fn update_menu_camera(time: Res<Time>, mut cam_q: Query<&mut Transform, With<Camera3d>>) {
+    let t = time.elapsed_secs() * 0.14;
+    let focus = Vec3::new(-4.0, 1.5, 0.0);
+    let pos = Vec3::new(focus.x + t.cos() * 28.0, 16.5, focus.z + t.sin() * 28.0);
+    for mut tf in &mut cam_q {
+        *tf = Transform::from_translation(pos).looking_at(focus, Vec3::Y);
+    }
+}
+
+fn handle_menu_buttons(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut campaign: ResMut<CampaignState>,
+    assets: Res<CampaignAssets>,
+    sfx: Res<SfxAssets>,
+    icons: Res<UiIcons>,
+    ui_font: Res<UiFont>,
+    state: Res<State<CampaignScreen>>,
+    mut next_state: ResMut<NextState<CampaignScreen>>,
+    mut exit_events: EventWriter<AppExit>,
+    menu_entities: Query<Entity, With<MenuSceneEntity>>,
+    interaction_q: Query<(&Interaction, &UiAction), Changed<Interaction>>,
+) {
+    let mut lang_toggled = keys.just_pressed(KeyCode::KeyL);
+
+    for (interaction, action) in &interaction_q {
+        if *interaction != Interaction::Pressed {
+            continue;
+        }
+        match *action {
+            UiAction::MenuNewGame => {
+                sfx.play(&mut commands, &sfx.ui_click, 0.55);
+                next_state.set(CampaignScreen::CharacterCreate);
+            }
+            UiAction::MenuContinue => {
+                if let Ok(save) = SaveGame::load_from_file(DEFAULT_SAVE_PATH) {
+                    sfx.play(&mut commands, &sfx.victory_fanfare, 0.55);
+                    campaign.world = save.into_world();
+                    campaign.show_character_panel = false;
+                    campaign.show_market_panel = false;
+                    campaign.show_army_panel = false;
+                    campaign.show_settings_panel = false;
+                    campaign.show_diplomacy_panel = false;
+                    next_state.set(CampaignScreen::WorldMap);
+                }
+            }
+            UiAction::MenuBackToMain => {
+                sfx.play(&mut commands, &sfx.ui_click, 0.50);
+                next_state.set(CampaignScreen::MainMenu);
+            }
+            UiAction::StartOrigin(origin) => {
+                sfx.play(&mut commands, &sfx.victory_fanfare, 0.65);
+                campaign.world = WorldMapSim::new_with_origin(origin);
+                campaign.show_character_panel = false;
+                campaign.show_market_panel = false;
+                campaign.show_army_panel = false;
+                campaign.show_settings_panel = false;
+                campaign.show_diplomacy_panel = false;
+                campaign.banner_text = campaign
+                    .lang
+                    .t(
+                        "ПОХОД НАЧАЛСЯ! Нажмите [I] для осмотра экипировки или [G] у города.",
+                        "CAMPAIGN BEGUN! Press [I] to inspect your gear or [G] near a settlement.",
+                    )
+                    .to_string();
+                campaign.banner_timer = 3.5;
+                next_state.set(CampaignScreen::WorldMap);
+            }
+            UiAction::ToggleLanguage => {
+                sfx.play(&mut commands, &sfx.ui_click, 0.50);
+                lang_toggled = true;
+            }
+            UiAction::MenuExit => {
+                exit_events.send(AppExit::Success);
+            }
+            _ => {}
+        }
+    }
+
+    if lang_toggled {
+        campaign.lang = campaign.lang.toggle();
+        for e in &menu_entities {
+            commands.entity(e).despawn_recursive();
+        }
+        spawn_menu_backdrop(&mut commands, &assets, &sfx);
+        if *state.get() == CampaignScreen::MainMenu {
+            let has_save = std::path::Path::new(DEFAULT_SAVE_PATH).exists();
+            spawn_main_menu_ui(&mut commands, &ui_font.0, campaign.lang, has_save, MenuSceneEntity);
+        } else {
+            spawn_character_create_ui(
+                &mut commands,
+                &ui_font.0,
+                &icons,
+                campaign.lang,
+                MenuSceneEntity,
+            );
+        }
+    }
 }
 
 fn build_soldier_mesh(armor_color: [f32; 4], shield_color: [f32; 4], has_shield: bool) -> Mesh {
@@ -1220,6 +1409,7 @@ fn handle_modal_buttons(
     mut commands: Commands,
     mut campaign: ResMut<CampaignState>,
     mut sfx: ResMut<SfxAssets>,
+    mut next_state: ResMut<NextState<CampaignScreen>>,
     mut windows: Query<&mut Window>,
     ambience_q: Query<Entity, With<AmbienceAudio>>,
     interaction_q: Query<(&Interaction, &UiAction), Changed<Interaction>>,
@@ -1565,6 +1755,17 @@ fn handle_modal_buttons(
                 };
                 campaign.banner_timer = 2.0;
             }
+            UiAction::ReturnToMainMenu => {
+                sfx.play(&mut commands, &sfx.ui_click, 0.55);
+                campaign.show_settings_panel = false;
+                campaign.modal_dirty = true;
+                next_state.set(CampaignScreen::MainMenu);
+            }
+            UiAction::MenuNewGame
+            | UiAction::MenuContinue
+            | UiAction::MenuExit
+            | UiAction::MenuBackToMain
+            | UiAction::StartOrigin(_) => {}
         }
     }
 }

@@ -14,7 +14,7 @@ use eydora_simulation::{
     quests::QuestKind,
     shard::ShardLocation,
     troops::{TroopType, ALL_TROOP_TYPES},
-    world_map::{StateId, WorldMapSim},
+    world_map::{HeroOrigin, StateId, WorldMapSim},
 };
 
 use crate::{
@@ -82,6 +82,13 @@ pub enum UiAction {
     OpenDiplomacy,
     OpenSettings,
     QuickSave,
+    // Main Menu & Character Creation
+    MenuNewGame,
+    MenuContinue,
+    MenuExit,
+    MenuBackToMain,
+    StartOrigin(HeroOrigin),
+    ReturnToMainMenu,
 }
 
 pub fn spawn_loot_modal(
@@ -1246,6 +1253,13 @@ pub fn spawn_settings_modal(
                     Color::srgb(0.32, 0.32, 0.56),
                     UiAction::ToggleMute,
                 );
+                spawn_action_button(
+                    row,
+                    font,
+                    lang.t("В главное меню", "Main Menu"),
+                    Color::srgb(0.46, 0.22, 0.20),
+                    UiAction::ReturnToMainMenu,
+                );
             });
         });
 }
@@ -1503,5 +1517,260 @@ pub fn spawn_world_toolbar<M: Component>(
                 Color::srgb(0.20, 0.26, 0.36),
                 UiAction::ToggleLanguage,
             );
+        });
+}
+
+/// Titan Quest × Warband styled Main Menu overlay over the live 3D world diorama.
+pub fn spawn_main_menu_ui<M: Component>(
+    commands: &mut Commands,
+    font: &Handle<Font>,
+    lang: Language,
+    has_save: bool,
+    scene_marker: M,
+) {
+    let text_font = |size: f32| TextFont {
+        font: font.clone(),
+        font_size: size,
+        ..default()
+    };
+
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Percent(18.0),
+                left: Val::Percent(29.0),
+                width: Val::Percent(42.0),
+                padding: UiRect::all(Val::Px(24.0)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(14.0),
+                border: UiRect::all(Val::Px(3.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.10, 0.09, 0.07, 0.93)),
+            BorderColor(Color::srgb(0.78, 0.64, 0.30)),
+            scene_marker,
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Text::new(lang.t("EYDORA", "EYDORA")),
+                text_font(36.0),
+                TextColor(Color::srgb(0.98, 0.86, 0.42)),
+            ));
+            root.spawn((
+                Text::new(lang.t(
+                    "РАСКОЛОТАЯ БОЖЕСТВЕННОСТЬ  •  v0.6",
+                    "SHATTERED DIVINITY  •  v0.6",
+                )),
+                text_font(15.0),
+                TextColor(Color::srgb(0.84, 0.80, 0.70)),
+            ));
+            root.spawn((
+                Text::new(lang.t(
+                    "Земли Изгнанников — 3D Action-RPG и тактическая песочница",
+                    "The Exile Lands — 3D Action-RPG & Tactical Sandbox",
+                )),
+                text_font(13.0),
+                TextColor(Color::srgb(0.68, 0.72, 0.76)),
+            ));
+
+            root.spawn(Node {
+                width: Val::Percent(76.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(10.0),
+                margin: UiRect::top(Val::Px(8.0)),
+                ..default()
+            })
+            .with_children(|btns| {
+                spawn_action_button(
+                    btns,
+                    font,
+                    lang.t("НОВАЯ ИГРА (СОЗДАНИЕ ГЕРОЯ)", "NEW GAME (CREATE HERO)"),
+                    Color::srgb(0.22, 0.42, 0.24),
+                    UiAction::MenuNewGame,
+                );
+                if has_save {
+                    spawn_action_button(
+                        btns,
+                        font,
+                        lang.t("ПРОДОЛЖИТЬ СОХРАНЕНИЕ", "CONTINUE SAVED GAME"),
+                        Color::srgb(0.24, 0.36, 0.56),
+                        UiAction::MenuContinue,
+                    );
+                }
+                spawn_action_button(
+                    btns,
+                    font,
+                    &format!("{}: {} [L]", lang.t("Язык", "Language"), lang.code()),
+                    Color::srgb(0.32, 0.26, 0.16),
+                    UiAction::ToggleLanguage,
+                );
+                spawn_action_button(
+                    btns,
+                    font,
+                    lang.t("ВЫХОД ИЗ ИГРЫ", "EXIT TO DESKTOP"),
+                    Color::srgb(0.46, 0.18, 0.16),
+                    UiAction::MenuExit,
+                );
+            });
+        });
+}
+
+/// Character Creation & Origin Selection screen (3 playable Hero Origins with distinct gear & armies).
+pub fn spawn_character_create_ui<M: Component>(
+    commands: &mut Commands,
+    font: &Handle<Font>,
+    icons: &UiIcons,
+    lang: Language,
+    scene_marker: M,
+) {
+    let text_font = |size: f32| TextFont {
+        font: font.clone(),
+        font_size: size,
+        ..default()
+    };
+
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Percent(10.0),
+                left: Val::Percent(8.0),
+                width: Val::Percent(84.0),
+                padding: UiRect::all(Val::Px(20.0)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(14.0),
+                border: UiRect::all(Val::Px(3.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.10, 0.09, 0.07, 0.95)),
+            BorderColor(Color::srgb(0.78, 0.64, 0.30)),
+            scene_marker,
+        ))
+        .with_children(|root| {
+            root.spawn(Node {
+                width: Val::Percent(100.0),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|hdr| {
+                hdr.spawn((
+                    Text::new(lang.t(
+                        "СОЗДАНИЕ ГЕРОЯ — ВЫБЕРИТЕ ПРЕДЫСТОРИЮ",
+                        "HERO CREATION — CHOOSE YOUR ORIGIN",
+                    )),
+                    text_font(20.0),
+                    TextColor(Color::srgb(0.98, 0.86, 0.42)),
+                ));
+                spawn_action_button(
+                    hdr,
+                    font,
+                    lang.t("Назад в меню", "Back to Menu"),
+                    Color::srgb(0.44, 0.22, 0.20),
+                    UiAction::MenuBackToMain,
+                );
+            });
+
+            root.spawn(Node {
+                width: Val::Percent(100.0),
+                column_gap: Val::Px(14.0),
+                ..default()
+            })
+            .with_children(|cards| {
+                let origins = [
+                    (
+                        HeroOrigin::SolisKnight,
+                        icons.armor_plate.clone(),
+                        lang.t("РЫЦАРЬ СОЛИСА", "SOLIS KNIGHT"),
+                        Color::srgb(0.42, 0.78, 1.0),
+                        lang.t(
+                            "Ветеран королевской гвардии.\n\n• Экипировка: Клинок Солиса, Кольчуга, Каплевидный щит\n• Отряд: 4 Щитоносца, 2 Рыцаря, 2 Лучника\n• Навыки: Воин Ур. 2, Полководец Ур. 1\n• Фракция: Присяга Солису (+45), 280 золота",
+                            "Veteran of the royal guard.\n\n• Gear: Solis Blade, Chain Hauberk, Kite Shield\n• Army: 4 Shieldbearers, 2 Knights, 2 Archers\n• Skills: Warrior Lv.2, Warlord Lv.1\n• Faction: Sworn to Solis (+45), 280 gold",
+                        ),
+                    ),
+                    (
+                        HeroOrigin::StormAcolyte,
+                        icons.shard_storm.clone(),
+                        lang.t("МАГ БУРИ", "STORM ACOLYTE"),
+                        Color::srgb(0.32, 0.96, 1.0),
+                        lang.t(
+                            "Искатель древних Осколков.\n\n• Экипировка: Рунная сабля, Гамбезон, 2 Зелья\n• Отряд: 3 Мага Бури, 3 Лучника, 2 Ополченца\n• Навыки: Буревестник Ур. 2, Полководец Ур. 1\n• Фракция: Свободный (+15/-20), 260 золота",
+                            "Seeker of ancient Divine Shards.\n\n• Gear: Runed Saber, Gambeson, 2 Potions\n• Army: 3 Storm Mages, 3 Archers, 2 Militia\n• Skills: Stormbringer Lv.2, Warlord Lv.1\n• Faction: Independent (+15/-20), 260 gold",
+                        ),
+                    ),
+                    (
+                        HeroOrigin::FreeCaptain,
+                        icons.sword_common.clone(),
+                        lang.t("ВОЛЬНЫЙ КАПИТАН", "FREE CAPTAIN"),
+                        Color::srgb(0.98, 0.80, 0.34),
+                        lang.t(
+                            "Командир наёмников и купцов.\n\n• Экипировка: Широкий меч, Кожаная броня, Баклер\n• Отряд: 3 Копейщика, 3 Всадника, 2 Арбалетчика\n• Навыки: Полководец Ур. 2, Воин Ур. 1\n• Фракция: Нейтрален (+10/+10), 440 зол. + 6 Зерна",
+                            "Mercenary captain and trader.\n\n• Gear: Broadsword, Leather Vest, Buckler\n• Army: 3 Spearmen, 3 Cavalry, 2 Crossbowmen\n• Skills: Warlord Lv.2, Warrior Lv.1\n• Faction: Neutral (+10/+10), 440 gold + 6 Grain",
+                        ),
+                    ),
+                ];
+
+                for (origin, icon, title, title_col, desc) in origins {
+                    cards
+                        .spawn((
+                            Node {
+                                width: Val::Percent(33.3),
+                                padding: UiRect::all(Val::Px(14.0)),
+                                flex_direction: FlexDirection::Column,
+                                justify_content: JustifyContent::SpaceBetween,
+                                row_gap: Val::Px(12.0),
+                                border: UiRect::all(Val::Px(2.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.15, 0.13, 0.10, 0.96)),
+                            BorderColor(Color::srgb(0.70, 0.56, 0.26)),
+                        ))
+                        .with_children(|card| {
+                            card.spawn(Node {
+                                flex_direction: FlexDirection::Column,
+                                row_gap: Val::Px(10.0),
+                                ..default()
+                            })
+                            .with_children(|top| {
+                                top.spawn(Node {
+                                    align_items: AlignItems::Center,
+                                    column_gap: Val::Px(10.0),
+                                    ..default()
+                                })
+                                .with_children(|hdr| {
+                                    hdr.spawn((
+                                        ImageNode::new(icon),
+                                        Node {
+                                            width: Val::Px(42.0),
+                                            height: Val::Px(42.0),
+                                            ..default()
+                                        },
+                                    ));
+                                    hdr.spawn((
+                                        Text::new(title),
+                                        text_font(16.5),
+                                        TextColor(title_col),
+                                    ));
+                                });
+                                top.spawn((
+                                    Text::new(desc),
+                                    text_font(13.0),
+                                    TextColor(Color::srgb(0.90, 0.88, 0.82)),
+                                ));
+                            });
+
+                            spawn_action_button(
+                                card,
+                                font,
+                                lang.t("НАЧАТЬ ПОХОД", "BEGIN CAMPAIGN"),
+                                Color::srgb(0.20, 0.44, 0.24),
+                                UiAction::StartOrigin(origin),
+                            );
+                        });
+                }
+            });
         });
 }

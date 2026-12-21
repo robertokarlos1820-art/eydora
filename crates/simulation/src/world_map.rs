@@ -4,7 +4,7 @@
 
 use eydora_content::{
     goods::TradeGood,
-    items::{roll_battle_loot, ItemDef},
+    items::{find_item, roll_battle_loot, ItemDef},
 };
 use eydora_core::EntityId;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,13 @@ use crate::{
 
 pub const WORLD_HALF_X: f32 = 34.0;
 pub const WORLD_HALF_Z: f32 = 22.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HeroOrigin {
+    SolisKnight,
+    StormAcolyte,
+    FreeCaptain,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StateId {
@@ -410,6 +417,84 @@ impl WorldMapSim {
             pending_loot: Vec::new(),
             events: Vec::new(),
         }
+    }
+
+    /// Creates a new campaign world customized for one of the 3 playable Hero Origins.
+    pub fn new_with_origin(origin: HeroOrigin) -> Self {
+        let mut world = Self::new();
+        let mut counts = [0usize; 8];
+        let ch = &mut world.player.character;
+        ch.inventory.clear();
+
+        match origin {
+            HeroOrigin::SolisKnight => {
+                ch.warrior_rank = 2;
+                ch.stormbringer_rank = 0;
+                ch.warlord_rank = 1;
+                ch.equipped_weapon = find_item(2); // Solis Iron Blade
+                ch.equipped_armor = find_item(12); // Riveted Chain Hauberk
+                ch.equipped_shield = find_item(21); // Iron-Rimmed Kite Shield
+                if let Some(p) = find_item(30) {
+                    ch.inventory.push(p);
+                }
+                counts[TroopType::Shieldbearer.index()] = 4;
+                counts[TroopType::VanguardKnight.index()] = 2;
+                counts[TroopType::Archer.index()] = 2;
+                world.player.gold = 280;
+                world.diplomacy.solis_rep = 45;
+                world.diplomacy.dominion_rep = -45;
+                world.diplomacy.sworn_faction = Some(StateId::KingdomOfSolis);
+            }
+            HeroOrigin::StormAcolyte => {
+                ch.warrior_rank = 0;
+                ch.stormbringer_rank = 2;
+                ch.warlord_rank = 1;
+                ch.equipped_weapon = find_item(5); // Runed Vanguard Saber
+                ch.equipped_armor = find_item(11); // Militia Gambeson
+                ch.equipped_shield = None;
+                if let Some(p) = find_item(31) {
+                    ch.inventory.push(p);
+                }
+                if let Some(p) = find_item(30) {
+                    ch.inventory.push(p);
+                }
+                counts[TroopType::Militia.index()] = 2;
+                counts[TroopType::Archer.index()] = 3;
+                counts[TroopType::StormMage.index()] = 3;
+                world.player.gold = 260;
+                world.diplomacy.solis_rep = 15;
+                world.diplomacy.dominion_rep = -20;
+                world.diplomacy.sworn_faction = None;
+            }
+            HeroOrigin::FreeCaptain => {
+                ch.warrior_rank = 1;
+                ch.stormbringer_rank = 0;
+                ch.warlord_rank = 2;
+                ch.equipped_weapon = find_item(3); // Mercenary Broadsword
+                ch.equipped_armor = find_item(10); // Traveler Leather Vest
+                ch.equipped_shield = find_item(20); // Wooden Buckler
+                if let Some(p) = find_item(30) {
+                    ch.inventory.push(p);
+                }
+                counts[TroopType::Spearman.index()] = 3;
+                counts[TroopType::OutriderCavalry.index()] = 3;
+                counts[TroopType::Crossbowman.index()] = 2;
+                world.player.gold = 440;
+                world.player.cargo[TradeGood::Grain.index()] = 6;
+                world.player.grain = 6;
+                world.diplomacy.solis_rep = 10;
+                world.diplomacy.dominion_rep = 10;
+                world.diplomacy.sworn_faction = None;
+            }
+        }
+
+        world.player.roster = ArmyRoster { counts };
+        world.player.vanguard = world.player.roster.group_count(0);
+        world.player.skirmishers =
+            world.player.roster.group_count(1) + world.player.roster.group_count(2);
+        world.sync_hero_max_hp();
+        world.player.hero_hp = world.player.hero_max_hp;
+        world
     }
 
     pub fn nearby_dungeon(&self) -> Option<u8> {
@@ -1211,5 +1296,19 @@ mod tests {
         assert_eq!(world.settlements[idx].owner, StateId::KingdomOfSolis);
         assert_eq!(world.diplomacy.settlements_captured, 1);
         assert!(world.player.gold >= gold_before + 300);
+    }
+
+    #[test]
+    fn hero_origins_configure_distinct_loadouts_and_diplomacy() {
+        let knight = WorldMapSim::new_with_origin(HeroOrigin::SolisKnight);
+        let mage = WorldMapSim::new_with_origin(HeroOrigin::StormAcolyte);
+        let captain = WorldMapSim::new_with_origin(HeroOrigin::FreeCaptain);
+
+        assert_eq!(knight.diplomacy.sworn_faction, Some(StateId::KingdomOfSolis));
+        assert_eq!(knight.player.roster.get(TroopType::VanguardKnight), 2);
+        assert_eq!(mage.player.roster.get(TroopType::StormMage), 3);
+        assert!(mage.player.character.equipped_shield.is_none());
+        assert_eq!(captain.player.gold, 440);
+        assert_eq!(captain.diplomacy.dominion_rep, 10);
     }
 }
