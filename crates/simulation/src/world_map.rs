@@ -2,17 +2,21 @@
 //! 2 Cities, 1 Village, 2 States, autonomous Caravan, Enemy Army, battle transitions & return.
 //! Zero rendering dependencies.
 
-use eydora_content::items::{roll_battle_loot, ItemDef};
+use eydora_content::{
+    goods::TradeGood,
+    items::{roll_battle_loot, ItemDef},
+};
 use eydora_core::EntityId;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     character::HeroCharacter,
+    quests::{initial_mvp_quests, DynamicQuest, QuestKind},
     shard::{DivineShard, ShardApplication, ShardLocation},
 };
 
-pub const WORLD_HALF_X: f32 = 24.0;
-pub const WORLD_HALF_Z: f32 = 16.0;
+pub const WORLD_HALF_X: f32 = 34.0;
+pub const WORLD_HALF_Z: f32 = 22.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StateId {
@@ -33,6 +37,7 @@ impl StateId {
 pub enum SettlementKind {
     City,
     Village,
+    Fortress,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,6 +50,23 @@ pub struct Settlement {
     pub prosperity: f32,
     pub grain_price: i32,
     pub recruit_cost: i32,
+}
+
+impl Settlement {
+    /// Deterministic market price for any of the 10 trade goods at this settlement.
+    pub fn price_for_good(&self, good: TradeGood) -> i32 {
+        if good == TradeGood::Grain {
+            return self.grain_price;
+        }
+        let base = good.base_price();
+        let kind_mult = match self.kind {
+            SettlementKind::Village => 0.78,
+            SettlementKind::City => 1.24,
+            SettlementKind::Fortress => 1.32,
+        };
+        let hash = ((self.id.0 as usize * 7 + good.index() * 13) % 5) as i32 - 2;
+        ((base as f32 * kind_mult).round() as i32 + hash * 2).max(6)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,6 +102,7 @@ pub struct PlayerParty {
     pub speed: f32,
     pub gold: i32,
     pub grain: i32,
+    pub cargo: [i32; 10],
     pub hero_hp: f32,
     pub hero_max_hp: f32,
     pub vanguard: usize,
@@ -121,6 +144,10 @@ pub enum WorldEvent {
     StormHuntersSpawned,
     LootFound { item_name: String },
     LeveledUp { new_level: u32 },
+    WagesPaid { amount: i32 },
+    QuestCompleted { title_ru: String, reward_gold: i32 },
+    FlameShardClaimed,
+    EarthShardClaimed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -131,16 +158,23 @@ pub struct WorldMapSim {
     pub time_scale: f32,
     pub settlements: Vec<Settlement>,
     pub sanctum_pos: [f32; 2],
+    pub ashen_forge_pos: [f32; 2],
     pub shard: DivineShard,
+    pub flame_shard_claimed: bool,
+    pub earth_shard_claimed: bool,
     pub caravan: Caravan,
     pub warband: EnemyWarband,
     pub storm_hunter: EnemyWarband,
+    pub world_monster: EnemyWarband,
+    pub quests: Vec<DynamicQuest>,
     pub player: PlayerParty,
     pub encounter_cooldown: f32,
     #[serde(skip)]
     pub pending_encounter: Option<PendingEncounter>,
     #[serde(skip)]
     pub pending_dungeon: bool,
+    #[serde(skip)]
+    pub active_dungeon_idx: u8, // 0 = Sunken Sanctum, 1 = Ashen Forge
     #[serde(skip)]
     pub pending_loot: Vec<ItemDef>,
     #[serde(skip)]
@@ -149,47 +183,133 @@ pub struct WorldMapSim {
 
 impl WorldMapSim {
     pub fn new() -> Self {
-        // 2 Cities (Solhaven, Ironhold) + 1 Village (Oakhaven) across 2 States
+        // MVP 0.1 Exile Lands: 3 Cities, 6 Villages, 2 Fortresses across 2 Factions!
         let settlements = vec![
+            // 0: City 1 (Solis)
             Settlement {
                 id: EntityId(10),
                 name: "Solhaven".to_string(),
                 kind: SettlementKind::City,
                 owner: StateId::KingdomOfSolis,
-                pos: [-14.0, -5.0],
+                pos: [-18.0, -5.0],
                 prosperity: 70.0,
                 grain_price: 26,
                 recruit_cost: 45,
             },
+            // 1: Village 1 (Solis)
             Settlement {
                 id: EntityId(11),
                 name: "Oakhaven".to_string(),
                 kind: SettlementKind::Village,
                 owner: StateId::KingdomOfSolis,
-                pos: [-2.5, -10.0],
+                pos: [-7.5, -12.0],
                 prosperity: 55.0,
                 grain_price: 12,
                 recruit_cost: 35,
             },
+            // 2: City 2 (Iron Dominion capital)
             Settlement {
                 id: EntityId(12),
                 name: "Ironhold".to_string(),
                 kind: SettlementKind::City,
                 owner: StateId::IronDominion,
-                pos: [14.5, 7.5],
+                pos: [22.0, 10.0],
                 prosperity: 75.0,
                 grain_price: 30,
                 recruit_cost: 50,
+            },
+            // 3: City 3 (Solis northern port)
+            Settlement {
+                id: EntityId(13),
+                name: "Aurenport".to_string(),
+                kind: SettlementKind::City,
+                owner: StateId::KingdomOfSolis,
+                pos: [-23.0, 11.0],
+                prosperity: 66.0,
+                grain_price: 24,
+                recruit_cost: 42,
+            },
+            // 4..8: Villages 2..6
+            Settlement {
+                id: EntityId(14),
+                name: "Honeyford".to_string(),
+                kind: SettlementKind::Village,
+                owner: StateId::KingdomOfSolis,
+                pos: [-13.0, 3.0],
+                prosperity: 52.0,
+                grain_price: 13,
+                recruit_cost: 34,
+            },
+            Settlement {
+                id: EntityId(15),
+                name: "Fishbend".to_string(),
+                kind: SettlementKind::Village,
+                owner: StateId::KingdomOfSolis,
+                pos: [-19.0, -16.0],
+                prosperity: 50.0,
+                grain_price: 14,
+                recruit_cost: 34,
+            },
+            Settlement {
+                id: EntityId(16),
+                name: "Stonecreek".to_string(),
+                kind: SettlementKind::Village,
+                owner: StateId::KingdomOfSolis,
+                pos: [-3.0, -4.0],
+                prosperity: 48.0,
+                grain_price: 15,
+                recruit_cost: 36,
+            },
+            Settlement {
+                id: EntityId(17),
+                name: "Ashfield".to_string(),
+                kind: SettlementKind::Village,
+                owner: StateId::IronDominion,
+                pos: [12.0, 15.0],
+                prosperity: 46.0,
+                grain_price: 16,
+                recruit_cost: 38,
+            },
+            Settlement {
+                id: EntityId(18),
+                name: "Rustvale".to_string(),
+                kind: SettlementKind::Village,
+                owner: StateId::IronDominion,
+                pos: [19.0, -6.0],
+                prosperity: 49.0,
+                grain_price: 16,
+                recruit_cost: 38,
+            },
+            // 9..10: 2 Border Fortresses
+            Settlement {
+                id: EntityId(19),
+                name: "Dawn Fort".to_string(),
+                kind: SettlementKind::Fortress,
+                owner: StateId::KingdomOfSolis,
+                pos: [-4.0, 6.0],
+                prosperity: 60.0,
+                grain_price: 28,
+                recruit_cost: 40,
+            },
+            Settlement {
+                id: EntityId(21),
+                name: "Ashen Keep".to_string(),
+                kind: SettlementKind::Fortress,
+                owner: StateId::IronDominion,
+                pos: [11.0, 2.0],
+                prosperity: 62.0,
+                grain_price: 29,
+                recruit_cost: 44,
             },
         ];
 
         let caravan = Caravan {
             id: EntityId(20),
             owner: StateId::KingdomOfSolis,
-            pos: [-12.0, -6.0],
+            pos: [-15.0, -6.5],
             yaw: 0.0,
-            route_index: 1, // heading to Oakhaven first, then Solhaven
-            speed: 3.1,
+            route_index: 1,
+            speed: 3.3,
             deliveries_completed: 0,
         };
 
@@ -197,7 +317,7 @@ impl WorldMapSim {
             id: EntityId(30),
             name: "Iron Vanguard".to_string(),
             owner: StateId::IronDominion,
-            pos: [10.0, 5.0],
+            pos: [12.0, 5.0],
             yaw: std::f32::consts::PI,
             vanguard: 6,
             skirmishers: 6,
@@ -211,7 +331,7 @@ impl WorldMapSim {
             id: EntityId(31),
             name: "Storm Hunters".to_string(),
             owner: StateId::IronDominion,
-            pos: [14.0, -7.0],
+            pos: [18.0, -9.0],
             yaw: std::f32::consts::PI,
             vanguard: 5,
             skirmishers: 7,
@@ -221,14 +341,32 @@ impl WorldMapSim {
             patrol_target_idx: 0,
         };
 
+        // World Monster: Stone Colossus (guards the Earth Shard!)
+        let world_monster = EnemyWarband {
+            id: EntityId(32),
+            name: "Stone Colossus".to_string(),
+            owner: StateId::IronDominion,
+            pos: [4.0, -11.0],
+            yaw: 0.0,
+            vanguard: 8,
+            skirmishers: 6,
+            speed: 2.1,
+            alive: true,
+            respawn_timer: 0.0,
+            patrol_target_idx: 0,
+        };
+
         let character = HeroCharacter::new();
         let max_hp = character.total_max_hp();
+        let mut cargo = [0i32; 10];
+        cargo[TradeGood::Grain.index()] = 4;
         let player = PlayerParty {
-            pos: [-10.5, -5.5],
+            pos: [-14.0, -5.5],
             yaw: 0.0,
-            speed: 5.4,
-            gold: 240,
+            speed: 5.8,
+            gold: 260,
             grain: 4,
+            cargo,
             hero_hp: max_hp,
             hero_max_hp: max_hp,
             vanguard: 6,
@@ -243,28 +381,129 @@ impl WorldMapSim {
             paused: false,
             time_scale: 1.0,
             settlements,
-            sanctum_pos: [-5.5, 8.5],
+            sanctum_pos: [-10.0, 14.5],
+            ashen_forge_pos: [18.0, -15.0],
             shard: DivineShard::storm_shard(),
+            flame_shard_claimed: false,
+            earth_shard_claimed: false,
             caravan,
             warband,
             storm_hunter,
+            world_monster,
+            quests: initial_mvp_quests(),
             player,
             encounter_cooldown: 0.0,
             pending_encounter: None,
             pending_dungeon: false,
+            active_dungeon_idx: 0,
             pending_loot: Vec::new(),
             events: Vec::new(),
         }
     }
 
-    pub fn is_near_sanctum(&self) -> bool {
-        let d = (self.sanctum_pos[0] - self.player.pos[0])
+    pub fn nearby_dungeon(&self) -> Option<u8> {
+        let d0 = (self.sanctum_pos[0] - self.player.pos[0])
             .hypot(self.sanctum_pos[1] - self.player.pos[1]);
-        d <= 3.2
+        if d0 <= 3.4 && self.shard.location == ShardLocation::SealedInDungeon {
+            return Some(0);
+        }
+        let d1 = (self.ashen_forge_pos[0] - self.player.pos[0])
+            .hypot(self.ashen_forge_pos[1] - self.player.pos[1]);
+        if d1 <= 3.4 && !self.flame_shard_claimed {
+            return Some(1);
+        }
+        None
+    }
+
+    pub fn is_near_sanctum(&self) -> bool {
+        self.nearby_dungeon().is_some()
     }
 
     pub fn can_enter_dungeon(&self) -> bool {
-        self.shard.location == ShardLocation::SealedInDungeon && self.is_near_sanctum()
+        self.nearby_dungeon().is_some()
+    }
+
+    pub fn shards_claimed_count(&self) -> u32 {
+        let mut c = 0;
+        if self.shard.location != ShardLocation::SealedInDungeon {
+            c += 1;
+        }
+        if self.flame_shard_claimed {
+            c += 1;
+        }
+        if self.earth_shard_claimed {
+            c += 1;
+        }
+        c
+    }
+
+    pub fn buy_good_at_nearby_settlement(&mut self, good: TradeGood) -> bool {
+        let Some(idx) = self.nearby_friendly_settlement() else {
+            return false;
+        };
+        let price = self.settlements[idx].price_for_good(good);
+        if self.player.gold < price {
+            return false;
+        }
+        self.player.gold -= price;
+        self.player.cargo[good.index()] += 1;
+        self.player.grain = self.player.cargo[TradeGood::Grain.index()];
+        true
+    }
+
+    pub fn sell_good_at_nearby_settlement(&mut self, good: TradeGood) -> bool {
+        let Some(idx) = self.nearby_friendly_settlement() else {
+            return false;
+        };
+        if self.player.cargo[good.index()] <= 0 {
+            return false;
+        }
+        let price = self.settlements[idx].price_for_good(good);
+        self.player.cargo[good.index()] -= 1;
+        self.player.grain = self.player.cargo[TradeGood::Grain.index()];
+        self.player.gold += price;
+        true
+    }
+
+    /// Claims any completed quest (or delivers required goods if standing at target settlement).
+    pub fn try_claim_quest(&mut self, quest_idx: usize) -> bool {
+        if quest_idx >= self.quests.len() || self.quests[quest_idx].completed {
+            return false;
+        }
+        let can_claim = match &self.quests[quest_idx].kind {
+            QuestKind::DeliverGoods {
+                good,
+                amount,
+                target_settlement,
+            } => {
+                let at_target = self
+                    .nearby_friendly_settlement()
+                    .map_or(false, |i| self.settlements[i].name == *target_settlement);
+                at_target && self.player.cargo[good.index()] >= *amount
+            }
+            _ => self.quests[quest_idx].is_ready_to_claim(),
+        };
+        if !can_claim {
+            return false;
+        }
+        if let QuestKind::DeliverGoods { good, amount, .. } = &self.quests[quest_idx].kind {
+            self.player.cargo[good.index()] -= *amount;
+            self.player.grain = self.player.cargo[TradeGood::Grain.index()];
+        }
+        let reward_gold = self.quests[quest_idx].reward_gold;
+        let reward_xp = self.quests[quest_idx].reward_xp;
+        let title_ru = self.quests[quest_idx].title_ru.clone();
+        self.quests[quest_idx].completed = true;
+        self.player.gold += reward_gold;
+        let gained = self.player.character.grant_xp(reward_xp);
+        if gained > 0 {
+            self.sync_hero_max_hp();
+        }
+        self.events.push(WorldEvent::QuestCompleted {
+            title_ru,
+            reward_gold,
+        });
+        true
     }
 
     pub fn complete_dungeon(&mut self, cleared: bool, hero_hp_left: f32) {
@@ -273,7 +512,12 @@ impl WorldMapSim {
         self.sync_hero_max_hp();
         if cleared {
             self.player.hero_hp = hero_hp_left.clamp(35.0, self.player.hero_max_hp);
-            if self.shard.claim_from_dungeon() {
+            if self.active_dungeon_idx == 1 {
+                if !self.flame_shard_claimed {
+                    self.flame_shard_claimed = true;
+                    self.events.push(WorldEvent::FlameShardClaimed);
+                }
+            } else if self.shard.claim_from_dungeon() {
                 self.events.push(WorldEvent::ShardClaimed);
             }
             let gained = self.player.character.grant_xp(140);
@@ -283,11 +527,15 @@ impl WorldMapSim {
                     new_level: self.player.character.level,
                 });
             }
-            let loot = roll_battle_loot(self.day as u64 * 31 + 777, 3, 2);
+            let loot = roll_battle_loot(
+                self.day as u64 * 31 + 777 + self.active_dungeon_idx as u64 * 55,
+                3,
+                2,
+            );
             self.pending_loot.extend(loot);
         } else {
             self.player.hero_hp = hero_hp_left.clamp(35.0, self.player.hero_max_hp);
-            self.player.pos = [-8.0, 5.5];
+            self.player.pos = [-12.0, -5.0];
         }
     }
 
@@ -460,10 +708,29 @@ impl WorldMapSim {
             if self.warband.id == outcome.warband_id {
                 self.warband.alive = false;
                 self.warband.respawn_timer = 18.0;
+                for q in &mut self.quests {
+                    if let QuestKind::DefeatWarband { current_kills, .. } = &mut q.kind {
+                        *current_kills += 1;
+                    }
+                }
             } else if self.storm_hunter.id == outcome.warband_id {
                 self.storm_hunter.alive = false;
                 self.storm_hunter.respawn_timer = 26.0;
-                self.player.gold += 80; // extra bounty for defeating Storm Hunters
+                self.player.gold += 80;
+            } else if self.world_monster.id == outcome.warband_id {
+                self.world_monster.alive = false;
+                self.world_monster.respawn_timer = 90.0;
+                self.player.gold += 220;
+                if !self.earth_shard_claimed {
+                    self.earth_shard_claimed = true;
+                    self.sync_hero_max_hp();
+                    self.events.push(WorldEvent::EarthShardClaimed);
+                }
+                for q in &mut self.quests {
+                    if let QuestKind::SlayWorldMonster { slain, .. } = &mut q.kind {
+                        *slain = true;
+                    }
+                }
             }
         } else if outcome.retreated {
             self.player.hero_hp = outcome.hero_hp_left.max(20.0);
@@ -504,6 +771,12 @@ impl WorldMapSim {
         if self.hour >= 24.0 {
             self.hour -= 24.0;
             self.day += 1;
+            let troops = (self.player.vanguard + self.player.skirmishers) as i32;
+            let wages = (troops * 2).min(self.player.gold);
+            if wages > 0 {
+                self.player.gold -= wages;
+                self.events.push(WorldEvent::WagesPaid { amount: wages });
+            }
         }
 
         // 1. Player party movement
@@ -624,8 +897,41 @@ impl WorldMapSim {
             self.storm_hunter.respawn_timer -= sim_dt;
             if self.storm_hunter.respawn_timer <= 0.0 {
                 self.storm_hunter.alive = true;
-                self.storm_hunter.pos = [14.0, -7.5];
+                self.storm_hunter.pos = [18.0, -9.0];
                 self.events.push(WorldEvent::StormHuntersSpawned);
+            }
+        }
+
+        // 5. Roaming World Monster (Stone Colossus patrolling central basin)
+        if self.world_monster.alive {
+            let mdx = self.player.pos[0] - self.world_monster.pos[0];
+            let mdz = self.player.pos[1] - self.world_monster.pos[1];
+            let mdist = mdx.hypot(mdz);
+            if mdist <= 2.2 && self.encounter_cooldown <= 0.0 && !player_in_city {
+                self.pending_encounter = Some(PendingEncounter {
+                    warband_id: self.world_monster.id,
+                    enemy_vanguard: self.world_monster.vanguard,
+                    enemy_skirmishers: self.world_monster.skirmishers,
+                });
+                self.events.push(WorldEvent::EncounterStarted {
+                    warband_name: self.world_monster.name.clone(),
+                });
+                return;
+            }
+            let monster_pts: [[f32; 2]; 3] = [[4.0, -11.0], [5.5, 4.0], [-1.0, -7.0]];
+            let pt = monster_pts[self.world_monster.patrol_target_idx % monster_pts.len()];
+            if (pt[0] - self.world_monster.pos[0]).hypot(pt[1] - self.world_monster.pos[1]) <= 1.2 {
+                self.world_monster.patrol_target_idx =
+                    (self.world_monster.patrol_target_idx + 1) % monster_pts.len();
+            }
+            let target = monster_pts[self.world_monster.patrol_target_idx % monster_pts.len()];
+            let tdx = target[0] - self.world_monster.pos[0];
+            let tdz = target[1] - self.world_monster.pos[1];
+            let tdist = tdx.hypot(tdz);
+            if tdist > 0.2 {
+                self.world_monster.pos[0] += (tdx / tdist) * self.world_monster.speed * sim_dt;
+                self.world_monster.pos[1] += (tdz / tdist) * self.world_monster.speed * sim_dt;
+                self.world_monster.yaw = tdx.atan2(tdz);
             }
         }
     }
@@ -726,5 +1032,18 @@ mod tests {
         assert!(world.leave_loot_item(0).is_some());
         assert_eq!(world.pending_loot.len(), left_count_before - 1);
         assert_eq!(world.player.character.inventory.len(), before_bag + 1);
+    }
+
+    #[test]
+    fn exile_lands_region_matches_mvp_0_1_spec() {
+        let world = WorldMapSim::new();
+        let cities = world.settlements.iter().filter(|s| s.kind == SettlementKind::City).count();
+        let villages = world.settlements.iter().filter(|s| s.kind == SettlementKind::Village).count();
+        let forts = world.settlements.iter().filter(|s| s.kind == SettlementKind::Fortress).count();
+        assert_eq!(cities, 3);
+        assert_eq!(villages, 6);
+        assert_eq!(forts, 2);
+        assert!(world.world_monster.alive);
+        assert_eq!(world.quests.len(), 3);
     }
 }

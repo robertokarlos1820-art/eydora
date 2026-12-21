@@ -8,7 +8,7 @@
   "concept_status": "approved",
   "approved_changes": 18,
   "astra_review": "pending",
-  "implementation_status": "mvp_0_1_slice_1_rpg_save_building_ci",
+  "implementation_status": "mvp_0_1_exile_lands_complete_building_ci",
   "language": "Rust",
   "engine": "Bevy",
   "modeling": "Blender",

@@ -1,5 +1,6 @@
 //! Data-driven configuration defaults and item catalog for EYDORA.
 
+pub mod goods;
 pub mod items;
 
 use eydora_core::PerformanceProfile;

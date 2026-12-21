@@ -4,8 +4,11 @@
 //! Uses embedded open-source Roboto-Regular.ttf for crisp Cyrillic + Latin rendering.
 
 use bevy::prelude::*;
-use eydora_content::items::ItemSlot;
-use eydora_simulation::{character::Discipline, world_map::WorldMapSim};
+use eydora_content::{
+    goods::{TradeGood, ALL_TRADE_GOODS},
+    items::ItemSlot,
+};
+use eydora_simulation::{character::Discipline, quests::QuestKind, world_map::WorldMapSim};
 
 use crate::i18n::{
     class_title, format_item_stats, item_name, rarity_color, rarity_label, slot_label, Language,
@@ -40,6 +43,13 @@ pub enum UiAction {
     TrainDiscipline(Discipline),
     ToggleLanguage,
     CloseInventory,
+    // Market & Quests modal actions
+    BuyGood(TradeGood),
+    SellGood(TradeGood),
+    ClaimQuest(usize),
+    RecruitTroops,
+    RestHeal,
+    CloseMarket,
 }
 
 pub fn spawn_loot_modal(
@@ -545,5 +555,280 @@ fn spawn_action_button(
                 },
                 TextColor(Color::WHITE),
             ));
+        });
+}
+
+pub fn spawn_market_quests_modal(
+    commands: &mut Commands,
+    font: &Handle<Font>,
+    lang: Language,
+    world: &WorldMapSim,
+) {
+    let nearby = world.nearby_friendly_settlement();
+    let settlement_ref = nearby.map(|i| &world.settlements[i]);
+    let text_font = |size: f32| TextFont {
+        font: font.clone(),
+        font_size: size,
+        ..default()
+    };
+
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(56.0),
+                left: Val::Percent(7.0),
+                width: Val::Percent(86.0),
+                padding: UiRect::all(Val::Px(14.0)),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(10.0),
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.96)),
+            BorderColor(Color::srgb(0.84, 0.68, 0.28)),
+            ModalRoot,
+        ))
+        .with_children(|root| {
+            // Header
+            root.spawn(Node {
+                width: Val::Percent(100.0),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|hdr| {
+                let place_str = match settlement_ref {
+                    Some(s) => format!(
+                        "{}: {} ({} {})",
+                        lang.t("РЫНОК И ЗАДАНИЯ", "MARKET & QUESTS"),
+                        s.name,
+                        world.player.gold,
+                        lang.t("зол.", "g")
+                    ),
+                    None => format!(
+                        "{} ({} {})",
+                        lang.t("ЗАДАНИЯ И ГРУЗ (подойдите к поселению Солиса для торговли)", "QUESTS & CARGO (approach Solis settlement to trade)"),
+                        world.player.gold,
+                        lang.t("зол.", "g")
+                    ),
+                };
+                hdr.spawn((
+                    Text::new(place_str),
+                    text_font(16.0),
+                    TextColor(Color::srgb(0.98, 0.86, 0.36)),
+                ));
+
+                hdr.spawn(Node {
+                    column_gap: Val::Px(8.0),
+                    ..default()
+                })
+                .with_children(|btns| {
+                    if let Some(s) = settlement_ref {
+                        spawn_action_button(
+                            btns,
+                            font,
+                            &format!("+2 {} ({}g)", lang.t("бойца", "troops"), s.recruit_cost),
+                            Color::srgb(0.20, 0.48, 0.72),
+                            UiAction::RecruitTroops,
+                        );
+                        spawn_action_button(
+                            btns,
+                            font,
+                            lang.t("Отдых (HP)", "Rest (HP)"),
+                            Color::srgb(0.18, 0.54, 0.32),
+                            UiAction::RestHeal,
+                        );
+                    }
+                    spawn_action_button(
+                        btns,
+                        font,
+                        lang.t("Закрыть [T]", "Close [T]"),
+                        Color::srgb(0.48, 0.22, 0.22),
+                        UiAction::CloseMarket,
+                    );
+                });
+            });
+
+            // Two columns: Left = 10 Trade Goods, Right = Dynamic Quests
+            root.spawn(Node {
+                width: Val::Percent(100.0),
+                column_gap: Val::Px(14.0),
+                ..default()
+            })
+            .with_children(|body| {
+                // LEFT: 10 Trade Goods
+                body.spawn((
+                    Node {
+                        width: Val::Percent(54.0),
+                        padding: UiRect::all(Val::Px(10.0)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(4.0),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.09, 0.11, 0.16, 0.95)),
+                ))
+                .with_children(|left| {
+                    left.spawn((
+                        Text::new(lang.t("10 ТОВАРОВ (деревни дешевле -> города дороже):", "10 TRADE GOODS (buy in villages -> sell in cities):")),
+                        text_font(13.5),
+                        TextColor(Color::srgb(0.84, 0.92, 1.0)),
+                    ));
+                    for good in ALL_TRADE_GOODS {
+                        let gname = match lang {
+                            Language::Ru => good.name_ru(),
+                            Language::En => good.name_en(),
+                        };
+                        let qty = world.player.cargo[good.index()];
+                        let price = settlement_ref.map_or(good.base_price(), |s| s.price_for_good(good));
+
+                        left.spawn((
+                            Node {
+                                width: Val::Percent(100.0),
+                                padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
+                                justify_content: JustifyContent::SpaceBetween,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.14, 0.16, 0.22, 0.95)),
+                        ))
+                        .with_children(|row| {
+                            row.spawn((
+                                Text::new(format!(
+                                    "{gname}  |  {}: {price}{}  |  {}: {qty}",
+                                    lang.t("Цена", "Price"),
+                                    lang.t("з", "g"),
+                                    lang.t("В обозе", "Cargo"),
+                                )),
+                                text_font(12.5),
+                                TextColor(Color::srgb(0.90, 0.93, 0.98)),
+                            ));
+                            if settlement_ref.is_some() {
+                                row.spawn(Node {
+                                    column_gap: Val::Px(5.0),
+                                    ..default()
+                                })
+                                .with_children(|btns| {
+                                    spawn_action_button(
+                                        btns,
+                                        font,
+                                        lang.t("Купить", "Buy"),
+                                        Color::srgb(0.18, 0.50, 0.30),
+                                        UiAction::BuyGood(good),
+                                    );
+                                    spawn_action_button(
+                                        btns,
+                                        font,
+                                        lang.t("Продать", "Sell"),
+                                        Color::srgb(0.60, 0.44, 0.14),
+                                        UiAction::SellGood(good),
+                                    );
+                                });
+                            }
+                        });
+                    }
+                });
+
+                // RIGHT: Dynamic Quests
+                body.spawn((
+                    Node {
+                        width: Val::Percent(46.0),
+                        padding: UiRect::all(Val::Px(10.0)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.09, 0.11, 0.16, 0.95)),
+                ))
+                .with_children(|right| {
+                    right.spawn((
+                        Text::new(lang.t("ДИНАМИЧЕСКИЕ ЗАДАНИЯ (КОНТРАКТЫ):", "DYNAMIC QUESTS (CONTRACTS):")),
+                        text_font(13.5),
+                        TextColor(Color::srgb(0.96, 0.84, 0.42)),
+                    ));
+                    for (idx, q) in world.quests.iter().enumerate() {
+                        let title = match lang {
+                            Language::Ru => &q.title_ru,
+                            Language::En => &q.title_en,
+                        };
+                        let status = if q.completed {
+                            lang.t("ВЫПОЛНЕНО", "COMPLETED").to_string()
+                        } else {
+                            match &q.kind {
+                                QuestKind::DefeatWarband {
+                                    target_kills,
+                                    current_kills,
+                                } => format!("{}: {current_kills}/{target_kills}", lang.t("Прогресс", "Progress")),
+                                QuestKind::DeliverGoods {
+                                    good,
+                                    amount,
+                                    target_settlement,
+                                } => format!(
+                                    "{}: {}/{amount} -> {target_settlement}",
+                                    lang.t("В обозе", "Cargo"),
+                                    world.player.cargo[good.index()]
+                                ),
+                                QuestKind::SlayWorldMonster { slain, .. } => {
+                                    if *slain {
+                                        lang.t("Исполин повержен!", "Colossus Slain!").to_string()
+                                    } else {
+                                        lang.t("Исполин бродит в центре карты", "Colossus roams central basin").to_string()
+                                    }
+                                }
+                            }
+                        };
+
+                        right
+                            .spawn((
+                                Node {
+                                    width: Val::Percent(100.0),
+                                    padding: UiRect::all(Val::Px(8.0)),
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    align_items: AlignItems::Center,
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(0.14, 0.16, 0.22, 0.95)),
+                            ))
+                            .with_children(|qrow| {
+                                qrow.spawn(Node {
+                                    flex_direction: FlexDirection::Column,
+                                    row_gap: Val::Px(2.0),
+                                    ..default()
+                                })
+                                .with_children(|info| {
+                                    info.spawn((
+                                        Text::new(title.clone()),
+                                        text_font(13.5),
+                                        TextColor(if q.completed {
+                                            Color::srgb(0.45, 0.88, 0.50)
+                                        } else {
+                                            Color::srgb(0.95, 0.96, 1.0)
+                                        }),
+                                    ));
+                                    info.spawn((
+                                        Text::new(format!(
+                                            "{status} | {}: +{}g, +{} XP",
+                                            lang.t("Награда", "Reward"),
+                                            q.reward_gold,
+                                            q.reward_xp
+                                        )),
+                                        text_font(12.0),
+                                        TextColor(Color::srgb(0.78, 0.82, 0.88)),
+                                    ));
+                                });
+
+                                if !q.completed {
+                                    spawn_action_button(
+                                        qrow,
+                                        font,
+                                        lang.t("Сдать", "Claim"),
+                                        Color::srgb(0.20, 0.52, 0.34),
+                                        UiAction::ClaimQuest(idx),
+                                    );
+                                }
+                            });
+                    }
+                });
+            });
         });
 }

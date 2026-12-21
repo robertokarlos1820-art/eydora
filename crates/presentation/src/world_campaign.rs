@@ -35,8 +35,8 @@ use crate::{
     build_merged_box_mesh,
     i18n::{class_title, climate_label, item_name, shard_location_label, Language},
     ui_panels::{
-        load_embedded_cyrillic_font, spawn_inventory_modal, spawn_loot_modal, ModalRoot, UiAction,
-        UiFont,
+        load_embedded_cyrillic_font, spawn_inventory_modal, spawn_loot_modal,
+        spawn_market_quests_modal, ModalRoot, UiAction, UiFont,
     },
 };
 
@@ -71,6 +71,7 @@ struct CampaignState {
     camera_yaw: f32,
     lang: Language,
     show_character_panel: bool,
+    show_market_panel: bool,
     modal_dirty: bool,
     banner_text: String,
     banner_timer: f32,
@@ -90,14 +91,18 @@ struct CampaignAssets {
     world_ground_mesh: Handle<Mesh>,
     solis_city_mesh: Handle<Mesh>,
     solis_village_mesh: Handle<Mesh>,
+    solis_fort_mesh: Handle<Mesh>,
     iron_city_mesh: Handle<Mesh>,
+    iron_fort_mesh: Handle<Mesh>,
     sanctum_mesh: Handle<Mesh>,
+    ashen_forge_mesh: Handle<Mesh>,
     storm_spire_mesh: Handle<Mesh>,
     mountain_mesh: Handle<Mesh>,
     player_party_mesh: Handle<Mesh>,
     caravan_mesh: Handle<Mesh>,
     warband_mesh: Handle<Mesh>,
     storm_hunter_mesh: Handle<Mesh>,
+    world_monster_mesh: Handle<Mesh>,
     // Tactical battle & dungeon meshes
     battle_ground_mesh: Handle<Mesh>,
     dungeon_ground_mesh: Handle<Mesh>,
@@ -125,6 +130,8 @@ struct CaravanVisual;
 struct WarbandVisual;
 #[derive(Component)]
 struct StormHunterVisual;
+#[derive(Component)]
+struct WorldMonsterVisual;
 #[derive(Component)]
 struct SolhavenSpireVisual;
 #[derive(Component)]
@@ -202,9 +209,10 @@ pub fn run_prototype_d() {
             camera_yaw: 0.0,
             lang: Language::Ru,
             show_character_panel: false,
+            show_market_panel: false,
             modal_dirty: false,
             banner_text:
-                "EYDORA MVP 0.1 — [I] Инвентарь и Персонаж | [L] Язык RU/EN | [F9/F10] Сохр./Загр."
+                "EYDORA MVP 0.1 — [I] Инвентарь | [T] Рынок и Задания | [L] RU/EN | [F9/F10] Сохр."
                     .to_string(),
             banner_timer: 4.0,
         })
@@ -406,12 +414,30 @@ fn setup_shared_camera_and_assets(
         (Vec3::new(0.0, 3.95, 0.0), Vec3::new(0.16, 1.0, 0.16), [0.85, 0.22, 0.18, 1.0]),
     ]));
 
-    // Sunken Sanctum dungeon landmark with glowing cyan crystal obelisk
+    let solis_fort_mesh = meshes.add(build_merged_box_mesh(&[
+        (Vec3::new(0.0, 0.9, 0.0), Vec3::new(2.6, 1.8, 2.6), [0.58, 0.56, 0.52, 1.0]),
+        (Vec3::new(0.0, 2.1, 0.0), Vec3::new(1.8, 0.9, 1.8), [0.22, 0.44, 0.78, 1.0]),
+    ]));
+
+    let iron_fort_mesh = meshes.add(build_merged_box_mesh(&[
+        (Vec3::new(0.0, 0.9, 0.0), Vec3::new(2.6, 1.8, 2.6), [0.24, 0.22, 0.24, 1.0]),
+        (Vec3::new(0.0, 2.1, 0.0), Vec3::new(1.8, 0.9, 1.8), [0.62, 0.18, 0.16, 1.0]),
+    ]));
+
+    // Sunken Sanctum (Dungeon 1 - Cyan Storm Crystal)
     let sanctum_mesh = meshes.add(build_merged_box_mesh(&[
         (Vec3::new(0.0, 0.35, 0.0), Vec3::new(3.2, 0.7, 3.2), [0.26, 0.28, 0.34, 1.0]),
         (Vec3::new(-1.1, 1.35, -1.1), Vec3::new(0.55, 2.0, 0.55), [0.34, 0.36, 0.42, 1.0]),
         (Vec3::new(1.1, 1.35, -1.1), Vec3::new(0.55, 2.0, 0.55), [0.34, 0.36, 0.42, 1.0]),
         (Vec3::new(0.0, 2.2, 0.0), Vec3::new(0.75, 2.8, 0.75), [0.22, 0.86, 1.0, 1.0]),
+    ]));
+
+    // Ashen Forge (Dungeon 2 - Fiery Orange Flame Crystal)
+    let ashen_forge_mesh = meshes.add(build_merged_box_mesh(&[
+        (Vec3::new(0.0, 0.40, 0.0), Vec3::new(3.4, 0.8, 3.4), [0.22, 0.16, 0.14, 1.0]),
+        (Vec3::new(-1.1, 1.4, -1.1), Vec3::new(0.6, 2.0, 0.6), [0.30, 0.20, 0.18, 1.0]),
+        (Vec3::new(1.1, 1.4, -1.1), Vec3::new(0.6, 2.0, 0.6), [0.30, 0.20, 0.18, 1.0]),
+        (Vec3::new(0.0, 2.2, 0.0), Vec3::new(0.85, 2.8, 0.85), [1.0, 0.42, 0.12, 1.0]),
     ]));
 
     let mountain_mesh = meshes.add(build_merged_box_mesh(&[
@@ -444,6 +470,14 @@ fn setup_shared_camera_and_assets(
         (Vec3::new(0.0, 1.25, 0.0), Vec3::new(0.52, 0.52, 0.52), [0.24, 0.84, 1.0, 1.0]),
         (Vec3::new(0.0, 2.0, -0.1), Vec3::new(0.10, 1.5, 0.10), [0.30, 0.24, 0.36, 1.0]),
         (Vec3::new(0.38, 2.45, -0.1), Vec3::new(0.70, 0.46, 0.08), [0.76, 0.24, 0.96, 1.0]),
+    ]));
+
+    // Giant Stone Colossus World Monster (with glowing amber-emerald Earth Shard core!)
+    let world_monster_mesh = meshes.add(build_merged_box_mesh(&[
+        (Vec3::new(0.0, 0.85, 0.0), Vec3::new(1.6, 1.7, 1.2), [0.42, 0.40, 0.36, 1.0]),
+        (Vec3::new(0.0, 2.35, 0.0), Vec3::new(2.2, 1.6, 1.4), [0.48, 0.46, 0.42, 1.0]),
+        (Vec3::new(0.0, 2.40, 0.74), Vec3::new(0.65, 0.65, 0.20), [0.30, 0.92, 0.46, 1.0]),
+        (Vec3::new(0.0, 3.55, 0.0), Vec3::new(1.0, 0.95, 1.0), [0.36, 0.35, 0.32, 1.0]),
     ]));
 
     // Battle & Dungeon meshes
@@ -575,14 +609,18 @@ fn setup_shared_camera_and_assets(
         world_ground_mesh,
         solis_city_mesh,
         solis_village_mesh,
+        solis_fort_mesh,
         iron_city_mesh,
+        iron_fort_mesh,
         sanctum_mesh,
+        ashen_forge_mesh,
         storm_spire_mesh,
         mountain_mesh,
         player_party_mesh,
         caravan_mesh,
         warband_mesh,
         storm_hunter_mesh,
+        world_monster_mesh,
         battle_ground_mesh,
         dungeon_ground_mesh,
         hero_body_mesh,
@@ -667,7 +705,10 @@ fn spawn_world_map_scene(
         let mesh = match (s.owner, s.kind) {
             (StateId::KingdomOfSolis, SettlementKind::City) => assets.solis_city_mesh.clone(),
             (StateId::KingdomOfSolis, SettlementKind::Village) => assets.solis_village_mesh.clone(),
-            (StateId::IronDominion, _) => assets.iron_city_mesh.clone(),
+            (StateId::KingdomOfSolis, SettlementKind::Fortress) => assets.solis_fort_mesh.clone(),
+            (StateId::IronDominion, SettlementKind::Fortress) => assets.iron_fort_mesh.clone(),
+            (StateId::IronDominion, SettlementKind::Village) => assets.solis_village_mesh.clone(),
+            (StateId::IronDominion, SettlementKind::City) => assets.iron_city_mesh.clone(),
         };
         commands.spawn((
             Mesh3d(mesh),
@@ -696,12 +737,34 @@ fn spawn_world_map_scene(
         WorldSceneEntity,
     ));
 
-    // Sunken Sanctum Dungeon Landmark
+    // 2 Dungeons: Sunken Sanctum (Cyan) + Ashen Forge (Orange)
     let sp = campaign.world.sanctum_pos;
     commands.spawn((
         Mesh3d(assets.sanctum_mesh.clone()),
         MeshMaterial3d(assets.normal_mat.clone()),
         Transform::from_xyz(sp[0], 0.0, sp[1]),
+        WorldSceneEntity,
+    ));
+    let fp = campaign.world.ashen_forge_pos;
+    commands.spawn((
+        Mesh3d(assets.ashen_forge_mesh.clone()),
+        MeshMaterial3d(assets.normal_mat.clone()),
+        Transform::from_xyz(fp[0], 0.0, fp[1]),
+        WorldSceneEntity,
+    ));
+
+    // World Monster: Stone Colossus
+    let wm = &campaign.world.world_monster;
+    commands.spawn((
+        Mesh3d(assets.world_monster_mesh.clone()),
+        MeshMaterial3d(assets.normal_mat.clone()),
+        Transform::from_xyz(wm.pos[0], 0.0, wm.pos[1]),
+        if wm.alive {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        },
+        WorldMonsterVisual,
         WorldSceneEntity,
     ));
 
@@ -994,6 +1057,56 @@ fn handle_modal_buttons(
                 campaign.show_character_panel = false;
                 campaign.modal_dirty = true;
             }
+            UiAction::BuyGood(good) => {
+                if campaign.world.buy_good_at_nearby_settlement(good) {
+                    let gname = match lang {
+                        Language::Ru => good.name_ru(),
+                        Language::En => good.name_en(),
+                    };
+                    campaign.banner_text = format!("{}: {gname}", lang.t("Куплено", "Bought"));
+                    campaign.banner_timer = 1.2;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::SellGood(good) => {
+                if campaign.world.sell_good_at_nearby_settlement(good) {
+                    let gname = match lang {
+                        Language::Ru => good.name_ru(),
+                        Language::En => good.name_en(),
+                    };
+                    campaign.banner_text = format!("{}: {gname}", lang.t("Продано", "Sold"));
+                    campaign.banner_timer = 1.2;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::ClaimQuest(idx) => {
+                if campaign.world.try_claim_quest(idx) {
+                    campaign.banner_text = lang.t("Задание выполнено! Награда получена!", "Quest completed! Reward claimed!").to_string();
+                    campaign.banner_timer = 2.2;
+                    campaign.modal_dirty = true;
+                } else {
+                    campaign.banner_text = lang.t("Условия задания ещё не выполнены", "Quest requirements not yet met").to_string();
+                    campaign.banner_timer = 1.6;
+                }
+            }
+            UiAction::RecruitTroops => {
+                if campaign.world.recruit_at_nearby_settlement() {
+                    campaign.banner_text = lang.t("Нанято +2 бойца", "Recruited +2 troops").to_string();
+                    campaign.banner_timer = 1.4;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::RestHeal => {
+                if campaign.world.rest_at_nearby_settlement() {
+                    campaign.banner_text = lang.t("Герой отдохнул (HP 100%)", "Hero rested (Full HP)").to_string();
+                    campaign.banner_timer = 1.4;
+                    campaign.modal_dirty = true;
+                }
+            }
+            UiAction::CloseMarket => {
+                campaign.show_market_panel = false;
+                campaign.modal_dirty = true;
+            }
         }
     }
 }
@@ -1017,6 +1130,8 @@ fn rebuild_modal_ui_if_dirty(
         spawn_loot_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
     } else if campaign.show_character_panel {
         spawn_inventory_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
+    } else if campaign.show_market_panel {
+        spawn_market_quests_modal(&mut commands, &ui_font.0, campaign.lang, &campaign.world);
     }
 }
 
@@ -1075,9 +1190,19 @@ fn update_world_map_sim(
         };
     }
 
-    // MVP 0.1 Character Sheet, Disciplines, Equipment, Potions, Quick Save/Load
+    // MVP 0.1 Character Sheet [I] and Market/Quests [T]
     if keys.just_pressed(KeyCode::KeyI) || (campaign.show_character_panel && keys.just_pressed(KeyCode::Escape)) {
         campaign.show_character_panel = !campaign.show_character_panel;
+        if campaign.show_character_panel {
+            campaign.show_market_panel = false;
+        }
+        campaign.modal_dirty = true;
+    }
+    if keys.just_pressed(KeyCode::KeyT) || (campaign.show_market_panel && keys.just_pressed(KeyCode::Escape)) {
+        campaign.show_market_panel = !campaign.show_market_panel;
+        if campaign.show_market_panel {
+            campaign.show_character_panel = false;
+        }
         campaign.modal_dirty = true;
     }
     if keys.just_pressed(KeyCode::Digit7)
@@ -1164,24 +1289,29 @@ fn update_world_map_sim(
         campaign.banner_timer = 2.4;
     }
 
-    // Pause global map movement while Inventory modal is open
-    if campaign.show_character_panel {
+    // Pause global map movement while Inventory or Market modal is open
+    if campaign.show_character_panel || campaign.show_market_panel {
         return;
     }
 
-    // Enter Sunken Sanctum Dungeon when near the cyan ruin!
-    if campaign.world.can_enter_dungeon()
-        && (keys.just_pressed(KeyCode::KeyE) || keys.just_pressed(KeyCode::Enter))
-    {
-        let hp = campaign.world.player.hero_hp;
-        campaign.world.pending_dungeon = true;
-        campaign.dungeon = Some(DungeonSim::new(hp));
-        campaign.accumulator = 0.0;
-        campaign.camera_yaw = 0.0;
-        campaign.banner_text = "SUNKEN SANCTUM — DEFEAT THE STORM WARDEN!".to_string();
-        campaign.banner_timer = 2.6;
-        next_state.set(CampaignScreen::Dungeon);
-        return;
+    // Enter Sunken Sanctum (0) or Ashen Forge (1) Dungeon when near either ruin!
+    if let Some(d_idx) = campaign.world.nearby_dungeon() {
+        if keys.just_pressed(KeyCode::KeyE) || keys.just_pressed(KeyCode::Enter) {
+            let hp = campaign.world.player.hero_hp;
+            campaign.world.pending_dungeon = true;
+            campaign.world.active_dungeon_idx = d_idx;
+            campaign.dungeon = Some(DungeonSim::new(hp));
+            campaign.accumulator = 0.0;
+            campaign.camera_yaw = 0.0;
+            campaign.banner_text = if d_idx == 1 {
+                lang.t("КУЗНИЦА ПЕПЛА — ОДОЛЕЙТЕ ХРАНИТЕЛЯ ОСКОЛКА!", "ASHEN FORGE — DEFEAT THE GUARDIAN!").to_string()
+            } else {
+                lang.t("ЗАТОПЛЕННОЕ СВЯТИЛИЩЕ — ОДОЛЕЙТЕ СТРАЖА БУРИ!", "SUNKEN SANCTUM — DEFEAT THE STORM WARDEN!").to_string()
+            };
+            campaign.banner_timer = 2.6;
+            next_state.set(CampaignScreen::Dungeon);
+            return;
+        }
     }
 
     // Settlement actions
@@ -1317,6 +1447,7 @@ fn sync_world_map_visuals(
             Without<PlayerPartyVisual>,
             Without<WarbandVisual>,
             Without<StormHunterVisual>,
+            Without<WorldMonsterVisual>,
         ),
     >,
     mut warband_q: Query<
@@ -1326,6 +1457,7 @@ fn sync_world_map_visuals(
             Without<PlayerPartyVisual>,
             Without<CaravanVisual>,
             Without<StormHunterVisual>,
+            Without<WorldMonsterVisual>,
             Without<SolhavenSpireVisual>,
         ),
     >,
@@ -1336,6 +1468,18 @@ fn sync_world_map_visuals(
             Without<PlayerPartyVisual>,
             Without<CaravanVisual>,
             Without<WarbandVisual>,
+            Without<WorldMonsterVisual>,
+            Without<SolhavenSpireVisual>,
+        ),
+    >,
+    mut monster_q: Query<
+        (&mut Transform, &mut Visibility),
+        (
+            With<WorldMonsterVisual>,
+            Without<PlayerPartyVisual>,
+            Without<CaravanVisual>,
+            Without<WarbandVisual>,
+            Without<StormHunterVisual>,
             Without<SolhavenSpireVisual>,
         ),
     >,
@@ -1345,6 +1489,7 @@ fn sync_world_map_visuals(
             With<SolhavenSpireVisual>,
             Without<WarbandVisual>,
             Without<StormHunterVisual>,
+            Without<WorldMonsterVisual>,
         ),
     >,
 ) {
@@ -1376,6 +1521,17 @@ fn sync_world_map_visuals(
         if sh.alive {
             tf.translation = Vec3::new(sh.pos[0], 0.0, sh.pos[1]);
             tf.rotation = Quat::from_rotation_y(sh.yaw);
+            *vis = Visibility::Inherited;
+        } else {
+            *vis = Visibility::Hidden;
+        }
+    }
+
+    let wm = &campaign.world.world_monster;
+    for (mut tf, mut vis) in &mut monster_q {
+        if wm.alive {
+            tf.translation = Vec3::new(wm.pos[0], 0.0, wm.pos[1]);
+            tf.rotation = Quat::from_rotation_y(wm.yaw);
             *vis = Visibility::Inherited;
         } else {
             *vis = Visibility::Hidden;
@@ -1548,17 +1704,28 @@ fn update_world_hud(
     };
 
     let right_text = format!(
-        "{}: {} ({:.0}%)\n\
+        "{}: {}/3  |  {} ({:.0}%)\n\
          {}: {}\n\
-         Solhaven: {:.0} | Oakhaven: {:.0} | {}: {}\n\
+         {}: 3 {} • 6 {} • 2 {} • 2 {}\n\
+         {}: {} | {}: {}\n\
          {}{}",
-        lang.t("ОСКОЛОК", "SHARD"),
-        lang.t("Осколок Бога Грозы", "Shard of the Storm God"),
+        lang.t("ОСКОЛКИ", "SHARDS"),
+        w.shards_claimed_count(),
+        lang.t("Осколок Грозы", "Storm Shard"),
         w.shard.awakening,
         lang.t("Статус", "State"),
         shard_location_label(lang, w.shard.location),
-        w.settlements[0].prosperity,
-        w.settlements[1].prosperity,
+        lang.t("Земли Изгнанников", "Exile Lands"),
+        lang.t("гор.", "cit."),
+        lang.t("дер.", "vil."),
+        lang.t("креп.", "fort."),
+        lang.t("подз.", "dung."),
+        lang.t("Каменный Исполин", "Stone Colossus"),
+        if w.world_monster.alive {
+            lang.t("БРОДИТ", "ROAMING")
+        } else {
+            lang.t("ПОВЕРЖЕН", "SLAIN")
+        },
         lang.t("Караван", "Caravan"),
         w.caravan.deliveries_completed,
         hunter_line,
@@ -1577,8 +1744,8 @@ fn update_world_hud(
     }
 
     let legend = lang.t(
-        "КАРТА: WASD Движение | [I] Инвентарь и Персонаж | [L] Язык RU/EN | [F9] Сохр. | [F10] Загр. | [Space] Пауза | [Tab] 2x\nПОСЕЛЕНИЕ: [F1] Найм [F2/F3] Зерно [F4] Лечение | СВЯТИЛИЩЕ: [E] Вход | ОСКОЛОК: [F5-F8]",
-        "MAP: WASD Move | [I] Character & Inventory | [L] Lang RU/EN | [F9] Save | [F10] Load | [Space] Pause | [Tab] 2x\nSETTLEMENT: [F1] Recruit [F2/F3] Grain [F4] Heal | SANCTUM: [E] Enter | SHARD: [F5-F8]",
+        "КАРТА: WASD Движение | [I] Инвентарь | [T] Рынок (10 товаров) и Задания | [L] Язык RU/EN | [F9/F10] Сохр./Загр. | [Space] Пауза | [Tab] 2x\nПОСЕЛЕНИЕ: [T] Рынок/Контракты [F1] Найм [F4] Лечение | ПОДЗЕМЕЛЬЯ (Голубое/Оранжевое): [E] Вход | ОСКОЛОК: [F5-F8]",
+        "MAP: WASD Move | [I] Inventory | [T] Market (10 Goods) & Quests | [L] Lang RU/EN | [F9/F10] Save/Load | [Space] Pause | [Tab] 2x\nSETTLEMENT: [T] Market/Quests [F1] Recruit [F4] Heal | DUNGEONS (Cyan/Orange): [E] Enter | SHARD: [F5-F8]",
     );
     for mut t in &mut legend_q {
         t.0 = legend.to_string();
