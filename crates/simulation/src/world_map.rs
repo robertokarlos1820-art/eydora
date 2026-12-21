@@ -106,6 +106,67 @@ pub fn world_terrain_height(x: f32, z: f32) -> f32 {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BattleBiome {
+    SolisPlains,
+    RiverFord,
+    VolcanicAshlands,
+    AlpineSnow,
+    AncientRuins,
+}
+
+impl BattleBiome {
+    /// Determines the exact 3D battlefield biome from the World Map coordinates where combat began!
+    pub fn from_world_pos(x: f32, z: f32) -> Self {
+        let rx = world_river_x(z);
+        if (x + 22.0).hypot(z - 33.0) < 13.0 || (x - 42.0).hypot(z + 34.0) < 12.0 {
+            return Self::AncientRuins;
+        }
+        if (x - rx).abs() < 8.5 {
+            return Self::RiverFord;
+        }
+        if z > 32.0 || world_terrain_height(x, z) > 2.8 {
+            return Self::AlpineSnow;
+        }
+        if x > rx + 4.0 {
+            return Self::VolcanicAshlands;
+        }
+        Self::SolisPlains
+    }
+
+    pub fn label(self, is_ru: bool) -> &'static str {
+        match (self, is_ru) {
+            (Self::SolisPlains, true) => "Равнины Солиса",
+            (Self::SolisPlains, false) => "Solis Plains",
+            (Self::RiverFord, true) => "Речной Брод",
+            (Self::RiverFord, false) => "River Ford",
+            (Self::VolcanicAshlands, true) => "Пепельные Земли Доминиона",
+            (Self::VolcanicAshlands, false) => "Dominion Ashlands",
+            (Self::AlpineSnow, true) => "Снежные Перевалы",
+            (Self::AlpineSnow, false) => "Alpine Snow Pass",
+            (Self::AncientRuins, true) => "Древние Руины",
+            (Self::AncientRuins, false) => "Ancient Ruins",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PoiKind {
+    HealingFont,     // Titan Quest Healing Fountain -> restores 100% HP
+    ExperienceShrine, // Titan Quest Shrine of Mastery -> +130 XP
+    TreasureRuins,   // Ancient Relic Cache -> +120 gold + 1 rare item!
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorldPoi {
+    pub id: u32,
+    pub kind: PoiKind,
+    pub name_ru: String,
+    pub name_en: String,
+    pub pos: [f32; 2],
+    pub claimed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HeroOrigin {
     SolisKnight,
     StormAcolyte,
@@ -228,6 +289,7 @@ pub struct PendingEncounter {
     pub enemy_skirmishers: usize,
     pub is_colossus: bool,
     pub siege_settlement_idx: Option<usize>,
+    pub biome: BattleBiome,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -262,6 +324,7 @@ pub enum WorldEvent {
     EarthShardClaimed,
     SettlementCaptured { settlement_name: String, new_owner: StateId },
     LordSkirmish { winner_ru: String, loser_ru: String },
+    PoiActivated { name_ru: String, name_en: String, kind: PoiKind },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -287,6 +350,8 @@ pub struct WorldMapSim {
     pub companions: Vec<Companion>,
     #[serde(default)]
     pub ai_lords: Vec<AiLord>,
+    #[serde(default = "initial_world_pois")]
+    pub pois: Vec<WorldPoi>,
     pub player: PlayerParty,
     pub encounter_cooldown: f32,
     #[serde(skip)]
@@ -543,6 +608,7 @@ impl WorldMapSim {
                     respawn_timer: 0.0,
                 },
             ],
+            pois: initial_world_pois(),
             player,
             encounter_cooldown: 0.0,
             pending_encounter: None,
@@ -1037,12 +1103,14 @@ impl WorldMapSim {
             SettlementKind::Village => (5, 4),
         };
         let s_name = s.name.clone();
+        let biome = BattleBiome::from_world_pos(s.pos[0], s.pos[1]);
         self.pending_encounter = Some(PendingEncounter {
             warband_id: EntityId(5000 + settlement_idx as u64),
             enemy_vanguard: vanguard,
             enemy_skirmishers: skirmishers,
             is_colossus: false,
             siege_settlement_idx: Some(settlement_idx),
+            biome,
         });
         self.events.push(WorldEvent::EncounterStarted {
             warband_name: format!("Siege of {s_name}"),
@@ -1245,6 +1313,7 @@ impl WorldMapSim {
                 enemy_skirmishers: self.warband.skirmishers,
                 is_colossus: false,
                 siege_settlement_idx: None,
+                biome: BattleBiome::from_world_pos(self.player.pos[0], self.player.pos[1]),
             });
             self.events.push(WorldEvent::EncounterStarted {
                 warband_name: self.warband.name.clone(),
@@ -1288,6 +1357,7 @@ impl WorldMapSim {
                     enemy_skirmishers: self.storm_hunter.skirmishers,
                     is_colossus: false,
                     siege_settlement_idx: None,
+                    biome: BattleBiome::from_world_pos(self.player.pos[0], self.player.pos[1]),
                 });
                 self.events.push(WorldEvent::EncounterStarted {
                     warband_name: self.storm_hunter.name.clone(),
@@ -1322,6 +1392,7 @@ impl WorldMapSim {
                     enemy_skirmishers: self.world_monster.skirmishers,
                     is_colossus: true,
                     siege_settlement_idx: None,
+                    biome: BattleBiome::from_world_pos(self.player.pos[0], self.player.pos[1]),
                 });
                 self.events.push(WorldEvent::EncounterStarted {
                     warband_name: self.world_monster.name.clone(),
@@ -1412,6 +1483,7 @@ impl WorldMapSim {
                         enemy_skirmishers: (tr - tr / 2).max(3),
                         is_colossus: false,
                         siege_settlement_idx: None,
+                        biome: BattleBiome::from_world_pos(self.player.pos[0], self.player.pos[1]),
                     });
                     self.events.push(WorldEvent::EncounterStarted {
                         warband_name: self.ai_lords[i].name_en.clone(),
@@ -1439,7 +1511,98 @@ impl WorldMapSim {
                 self.events.push(WorldEvent::LordSkirmish { winner_ru, loser_ru });
             }
         }
+
+        // 7. Interactive Titan Quest World Shrines & Treasure Ruins!
+        for i in 0..self.pois.len() {
+            if self.pois[i].claimed {
+                continue;
+            }
+            let ppos = self.pois[i].pos;
+            if (self.player.pos[0] - ppos[0]).hypot(self.player.pos[1] - ppos[1]) <= 3.0 {
+                self.pois[i].claimed = true;
+                let kind = self.pois[i].kind;
+                let name_ru = self.pois[i].name_ru.clone();
+                let name_en = self.pois[i].name_en.clone();
+                match kind {
+                    PoiKind::HealingFont => {
+                        self.player.hero_hp = self.player.hero_max_hp;
+                    }
+                    PoiKind::ExperienceShrine => {
+                        let lv = self.player.character.grant_xp(130);
+                        if lv > 0 {
+                            self.sync_hero_max_hp();
+                            self.events.push(WorldEvent::LeveledUp {
+                                new_level: self.player.character.level,
+                            });
+                        }
+                    }
+                    PoiKind::TreasureRuins => {
+                        self.player.gold += 140;
+                        let loot = roll_battle_loot(self.day as u64 * 43 + i as u64 * 19, 1, 2);
+                        self.pending_loot.extend(loot);
+                    }
+                }
+                self.events.push(WorldEvent::PoiActivated {
+                    name_ru,
+                    name_en,
+                    kind,
+                });
+            }
+        }
     }
+}
+
+pub fn initial_world_pois() -> Vec<WorldPoi> {
+    vec![
+        WorldPoi {
+            id: 1,
+            kind: PoiKind::HealingFont,
+            name_ru: "Источник Исцеления Солиса".to_string(),
+            name_en: "Solis Healing Font".to_string(),
+            pos: [-26.0, -14.0],
+            claimed: false,
+        },
+        WorldPoi {
+            id: 2,
+            kind: PoiKind::ExperienceShrine,
+            name_ru: "Алтарь Мастерства".to_string(),
+            name_en: "Shrine of Mastery".to_string(),
+            pos: [-38.0, 18.0],
+            claimed: false,
+        },
+        WorldPoi {
+            id: 3,
+            kind: PoiKind::TreasureRuins,
+            name_ru: "Руины Древнего Храма (Тайник)".to_string(),
+            name_en: "Ancient Temple Cache".to_string(),
+            pos: [-16.0, 22.0],
+            claimed: false,
+        },
+        WorldPoi {
+            id: 4,
+            kind: PoiKind::ExperienceShrine,
+            name_ru: "Обелиск Забытых Богов".to_string(),
+            name_en: "Obelisk of Forgotten Gods".to_string(),
+            pos: [32.0, -4.0],
+            claimed: false,
+        },
+        WorldPoi {
+            id: 5,
+            kind: PoiKind::TreasureRuins,
+            name_ru: "Схрон Железного Доминиона".to_string(),
+            name_en: "Dominion Relic Cache".to_string(),
+            pos: [34.0, 26.0],
+            claimed: false,
+        },
+        WorldPoi {
+            id: 6,
+            kind: PoiKind::HealingFont,
+            name_ru: "Горный Источник Перевала".to_string(),
+            name_en: "Highland Spring Font".to_string(),
+            pos: [12.0, 36.0],
+            claimed: false,
+        },
+    ]
 }
 
 impl Default for WorldMapSim {

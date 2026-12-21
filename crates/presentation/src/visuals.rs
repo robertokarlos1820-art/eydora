@@ -9,7 +9,9 @@ use bevy::{
     },
 };
 use eydora_content::items::{ItemDef, ItemRarity};
-use eydora_simulation::world_map::{world_river_x, world_terrain_height, WORLD_BRIDGE_ZS};
+use eydora_simulation::world_map::{
+    world_river_x, world_terrain_height, BattleBiome, PoiKind, WORLD_BRIDGE_ZS,
+};
 
 use crate::build_merged_box_mesh;
 
@@ -320,9 +322,9 @@ pub fn build_world_ground_mesh(world_half_x: f32, world_half_z: f32) -> Mesh {
     mesh
 }
 
-/// Smooth, UV-mapped Warband-style Tactical Battlefield heightfield:
-/// flat playable clash arena surrounded by rolling olive hills fading into horizon fog.
-pub fn build_battle_ground_mesh(field_half: f32) -> Mesh {
+/// Smooth, UV-mapped Warband-style Tactical Battlefield heightfield MATCHED TO THE WORLD MAP BIOME
+/// where the battle started (Solis Plains, River Ford, Volcanic Ashlands, Alpine Snow, Ancient Ruins)!
+pub fn build_battle_ground_mesh_for_biome(field_half: f32, biome: BattleBiome) -> Mesh {
     let segs = 44usize;
     let ext = field_half + 18.0;
     let mut grid = vec![Vec3::ZERO; (segs + 1) * (segs + 1)];
@@ -332,7 +334,13 @@ pub fn build_battle_ground_mesh(field_half: f32) -> Mesh {
             let x = -ext + (c as f32 / segs as f32) * ext * 2.0;
             let dist = x.hypot(z);
             let outer = (dist - (field_half - 1.0)).max(0.0) / 14.0;
-            let h = outer * outer * 3.8 * (0.65 + 0.35 * (x * 0.25).sin() * (z * 0.22).cos());
+            let mut h = outer * outer * 4.2 * (0.65 + 0.35 * (x * 0.25).sin() * (z * 0.22).cos());
+            if biome == BattleBiome::RiverFord {
+                let d_stream = (x - (z * 0.18).sin() * 4.5).abs();
+                if d_stream < 4.5 {
+                    h -= (1.0 - d_stream / 4.5) * 0.32;
+                }
+            }
             grid[r * (segs + 1) + c] = Vec3::new(x, h, z);
         }
     }
@@ -342,33 +350,39 @@ pub fn build_battle_ground_mesh(field_half: f32) -> Mesh {
     let mut uvs: Vec<[f32; 2]> = Vec::new();
     let mut colors: Vec<[f32; 4]> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
-    let sun_dir = Vec3::new(0.45, 0.82, 0.35).normalize();
+
+    let (base_col, center_col, hill_col) = match biome {
+        BattleBiome::SolisPlains => ([0.36, 0.44, 0.21], [0.49, 0.41, 0.28], [0.43, 0.42, 0.32]),
+        BattleBiome::RiverFord => ([0.38, 0.45, 0.24], [0.64, 0.56, 0.38], [0.46, 0.44, 0.35]),
+        BattleBiome::VolcanicAshlands => ([0.32, 0.27, 0.24], [0.40, 0.30, 0.24], [0.24, 0.20, 0.20]),
+        BattleBiome::AlpineSnow => ([0.78, 0.83, 0.88], [0.62, 0.67, 0.72], [0.88, 0.92, 0.96]),
+        BattleBiome::AncientRuins => ([0.44, 0.46, 0.34], [0.66, 0.63, 0.54], [0.54, 0.50, 0.42]),
+    };
 
     let mut push_tri = |a: Vec3, b: Vec3, c: Vec3| {
         let n = (b - a).cross(c - a).normalize_or_zero();
         let n = if n.y < 0.0 { -n } else { n };
-        let lit = 0.58 + 0.44 * n.dot(sun_dir).clamp(0.0, 1.0);
         let base_idx = positions.len() as u32;
         for p in [a, b, c] {
-            // Muted Warband olive grass + trampled central dirt + crossroad
-            let grass = [0.33, 0.39, 0.20];
-            let dirt = [0.44, 0.37, 0.26];
             let center_t = (1.0 - p.x.hypot(p.z) / (field_half * 0.65)).clamp(0.0, 1.0);
             let road_t = (1.0 - p.z.abs() / 2.6).clamp(0.0, 1.0);
-            let mut col = lerp3(grass, dirt, (center_t * 0.55).max(road_t * 0.72));
-            if p.y > 0.6 {
-                let hill_t = ((p.y - 0.6) / 2.2).clamp(0.0, 1.0);
-                col = lerp3(col, [0.40, 0.39, 0.31], hill_t);
+            let mut col = lerp3(base_col, center_col, (center_t * 0.55).max(road_t * 0.72));
+            if biome == BattleBiome::RiverFord && p.y < -0.08 {
+                let wt = ((-p.y - 0.08) / 0.20).clamp(0.0, 1.0);
+                col = lerp3(col, [0.22, 0.52, 0.66], wt);
+            }
+            if biome == BattleBiome::VolcanicAshlands && p.y > 1.8 {
+                let lava_t = ((p.y - 1.8) / 2.0).clamp(0.0, 1.0) * 0.35;
+                col = lerp3(col, [0.95, 0.36, 0.10], lava_t);
+            }
+            if p.y > 0.65 {
+                let hill_t = ((p.y - 0.65) / 2.2).clamp(0.0, 1.0);
+                col = lerp3(col, hill_col, hill_t);
             }
             positions.push([p.x, p.y, p.z]);
             normals.push([n.x, n.y, n.z]);
-            uvs.push([p.x * 0.28, p.z * 0.28]);
-            colors.push([
-                (col[0] * lit).clamp(0.0, 1.0),
-                (col[1] * lit).clamp(0.0, 1.0),
-                (col[2] * lit).clamp(0.0, 1.0),
-                1.0,
-            ]);
+            uvs.push([p.x * 0.24, p.z * 0.24]);
+            colors.push([col[0].clamp(0.0, 1.0), col[1].clamp(0.0, 1.0), col[2].clamp(0.0, 1.0), 1.0]);
         }
         indices.extend_from_slice(&[base_idx, base_idx + 1, base_idx + 2]);
     };
@@ -394,6 +408,10 @@ pub fn build_battle_ground_mesh(field_half: f32) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_indices(Indices::U32(indices));
     mesh
+}
+
+pub fn build_battle_ground_mesh(field_half: f32) -> Mesh {
+    build_battle_ground_mesh_for_biome(field_half, BattleBiome::SolisPlains)
 }
 
 /// Soft directional cast shadow projected along the sunlight angle (0.0 ms shadow-map cost!).
@@ -446,14 +464,25 @@ pub fn build_ruined_column_mesh() -> Mesh {
     ])
 }
 
-/// Multi-layered 3D Siege Fortress: outer curtain walls, crenellations, breached gatehouse,
-/// flanking watchtowers, inner bailey walls, towering central citadel keep, and flaming braziers!
-pub fn build_siege_wall_mesh() -> Mesh {
-    let stone = [0.46, 0.44, 0.42, 1.0];
-    let dark_stone = [0.30, 0.28, 0.30, 1.0];
-    let banner = [0.84, 0.16, 0.16, 1.0];
+/// Multi-layered 3D Siege Fortress styled uniquely per faction:
+/// Solis White-Marble & Royal-Blue Acropolis vs Iron Dominion Black-Basalt & Crimson Citadel!
+pub fn build_siege_fortress_mesh(is_solis: bool) -> Mesh {
+    let (stone, dark_stone, banner, fire) = if is_solis {
+        (
+            [0.82, 0.79, 0.72, 1.0],
+            [0.64, 0.60, 0.54, 1.0],
+            [0.18, 0.46, 0.86, 1.0],
+            [0.98, 0.84, 0.30, 1.0],
+        )
+    } else {
+        (
+            [0.44, 0.42, 0.40, 1.0],
+            [0.26, 0.24, 0.26, 1.0],
+            [0.84, 0.16, 0.16, 1.0],
+            [1.0, 0.52, 0.12, 1.0],
+        )
+    };
     let wood = [0.36, 0.22, 0.12, 1.0];
-    let fire = [1.0, 0.56, 0.14, 1.0];
 
     let mut parts = vec![
         // Outer curtain walls leaving a breached central gate
@@ -497,6 +526,33 @@ pub fn build_siege_wall_mesh() -> Mesh {
     }
 
     build_merged_box_mesh(&parts)
+}
+
+pub fn build_siege_wall_mesh() -> Mesh {
+    build_siege_fortress_mesh(false)
+}
+
+/// Interactive Titan Quest World Map Shrine / Treasure Ruins landmark mesh!
+pub fn build_poi_mesh(kind: PoiKind) -> Mesh {
+    match kind {
+        PoiKind::HealingFont => build_merged_box_mesh(&[
+            (Vec3::new(0.0, 0.25, 0.0), Vec3::new(2.2, 0.5, 2.2), [0.80, 0.77, 0.70, 1.0]),
+            (Vec3::new(0.0, 0.60, 0.0), Vec3::new(1.6, 0.24, 1.6), [0.22, 0.94, 0.78, 1.0]),
+            (Vec3::new(0.0, 1.45, 0.0), Vec3::new(0.45, 1.5, 0.45), [0.86, 0.83, 0.76, 1.0]),
+            (Vec3::new(0.0, 2.35, 0.0), Vec3::new(0.65, 0.45, 0.65), [0.30, 1.0, 0.85, 1.0]),
+        ]),
+        PoiKind::ExperienceShrine => build_merged_box_mesh(&[
+            (Vec3::new(0.0, 0.22, 0.0), Vec3::new(1.8, 0.44, 1.8), [0.64, 0.60, 0.52, 1.0]),
+            (Vec3::new(0.0, 1.55, 0.0), Vec3::new(0.75, 2.3, 0.75), [0.78, 0.74, 0.64, 1.0]),
+            (Vec3::new(0.0, 3.05, 0.0), Vec3::new(0.55, 0.75, 0.55), [1.0, 0.84, 0.24, 1.0]),
+        ]),
+        PoiKind::TreasureRuins => build_merged_box_mesh(&[
+            (Vec3::new(-0.9, 1.1, 0.0), Vec3::new(0.42, 2.2, 0.42), [0.72, 0.68, 0.58, 1.0]),
+            (Vec3::new(0.9, 1.1, 0.0), Vec3::new(0.42, 2.2, 0.42), [0.72, 0.68, 0.58, 1.0]),
+            (Vec3::new(0.0, 2.3, 0.0), Vec3::new(2.3, 0.36, 0.52), [0.68, 0.64, 0.54, 1.0]),
+            (Vec3::new(0.0, 0.35, 0.0), Vec3::new(0.95, 0.65, 0.62), [0.96, 0.76, 0.20, 1.0]),
+        ]),
+    }
 }
 
 /// Crescent sword slash arc in the XZ plane for melee & Storm Dash VFX.

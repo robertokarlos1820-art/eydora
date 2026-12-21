@@ -29,8 +29,8 @@ use eydora_simulation::{
     },
     troops::{ArmyRoster, TroopType},
     world_map::{
-        world_terrain_height, BattleOutcome, PendingEncounter, SettlementKind, StateId, WorldEvent,
-        WorldMapSim, WORLD_HALF_X, WORLD_HALF_Z,
+        world_terrain_height, BattleBiome, BattleOutcome, PendingEncounter, PoiKind,
+        SettlementKind, StateId, WorldEvent, WorldMapSim, WORLD_HALF_X, WORLD_HALF_Z,
     },
 };
 
@@ -49,10 +49,11 @@ use crate::{
         UiFont,
     },
     visuals::{
-        build_battle_ground_mesh, build_hero_body_mesh, build_hero_leg_mesh,
-        build_hero_shield_mesh, build_hero_sword_mesh, build_pine_tree_mesh,
-        build_ruined_column_mesh, build_shadow_disc_mesh, build_siege_wall_mesh,
-        build_slash_arc_mesh, build_spark_mesh, build_world_ground_mesh,
+        build_battle_ground_mesh, build_battle_ground_mesh_for_biome, build_hero_body_mesh,
+        build_hero_leg_mesh, build_hero_shield_mesh, build_hero_sword_mesh, build_pine_tree_mesh,
+        build_poi_mesh, build_ruined_column_mesh, build_shadow_disc_mesh,
+        build_siege_fortress_mesh, build_siege_wall_mesh, build_slash_arc_mesh, build_spark_mesh,
+        build_world_ground_mesh,
     },
 };
 
@@ -131,10 +132,16 @@ struct CampaignAssets {
     // World map miniatures
     world_ground_mesh: Handle<Mesh>,
     solis_city_mesh: Handle<Mesh>,
+    solhaven_mesh: Handle<Mesh>,
+    aurenport_mesh: Handle<Mesh>,
     solis_village_mesh: Handle<Mesh>,
+    dominion_village_mesh: Handle<Mesh>,
     solis_fort_mesh: Handle<Mesh>,
     iron_city_mesh: Handle<Mesh>,
     iron_fort_mesh: Handle<Mesh>,
+    poi_font_mesh: Handle<Mesh>,
+    poi_shrine_mesh: Handle<Mesh>,
+    poi_ruins_mesh: Handle<Mesh>,
     sanctum_mesh: Handle<Mesh>,
     ashen_forge_mesh: Handle<Mesh>,
     storm_spire_mesh: Handle<Mesh>,
@@ -207,6 +214,7 @@ enum MapLabelTarget {
     AshenForge,
     Colossus,
     AiLord(usize),
+    Poi(usize),
 }
 #[derive(Component)]
 struct MinimapDot {
@@ -595,9 +603,15 @@ fn setup_shared_camera_and_assets(
     // World map terrain (hills, winding Great Divide river, Sunken Lake, bridges, trade roads)
     let world_ground_mesh = meshes.add(build_world_ground_mesh(WORLD_HALF_X, WORLD_HALF_Z));
 
-    // Original sculpted low-poly glTF 2.0 (.glb) 3D models embedded in the executable!
+    // Original sculpted low-poly glTF 2.0 (.glb) 3D models — UNIQUE per city, fort, and village!
     let solis_city_mesh = meshes.add(load_embedded_glb(include_bytes!(
         "../assets/models/solis_castle.glb"
+    )));
+    let solhaven_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/solhaven_acropolis.glb"
+    )));
+    let aurenport_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/aurenport_harbor.glb"
     )));
 
     let storm_spire_mesh = meshes.add(build_merged_box_mesh(&[
@@ -608,20 +622,24 @@ fn setup_shared_camera_and_assets(
     let solis_village_mesh = meshes.add(load_embedded_glb(include_bytes!(
         "../assets/models/medieval_village.glb"
     )));
+    let dominion_village_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/dominion_mining_village.glb"
+    )));
 
     let iron_city_mesh = meshes.add(load_embedded_glb(include_bytes!(
         "../assets/models/iron_citadel.glb"
     )));
 
-    let solis_fort_mesh = meshes.add(build_merged_box_mesh(&[
-        (Vec3::new(0.0, 0.9, 0.0), Vec3::new(2.6, 1.8, 2.6), [0.58, 0.56, 0.52, 1.0]),
-        (Vec3::new(0.0, 2.1, 0.0), Vec3::new(1.8, 0.9, 1.8), [0.22, 0.44, 0.78, 1.0]),
-    ]));
+    let solis_fort_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/dawn_fort.glb"
+    )));
 
-    let iron_fort_mesh = meshes.add(build_merged_box_mesh(&[
-        (Vec3::new(0.0, 0.9, 0.0), Vec3::new(2.6, 1.8, 2.6), [0.24, 0.22, 0.24, 1.0]),
-        (Vec3::new(0.0, 2.1, 0.0), Vec3::new(1.8, 0.9, 1.8), [0.62, 0.18, 0.16, 1.0]),
-    ]));
+    let iron_fort_mesh = meshes.add(load_embedded_glb(include_bytes!(
+        "../assets/models/ashen_keep.glb"
+    )));
+    let poi_font_mesh = meshes.add(build_poi_mesh(PoiKind::HealingFont));
+    let poi_shrine_mesh = meshes.add(build_poi_mesh(PoiKind::ExperienceShrine));
+    let poi_ruins_mesh = meshes.add(build_poi_mesh(PoiKind::TreasureRuins));
 
     // Sunken Sanctum (Dungeon 1 - Cyan Storm Crystal)
     let sanctum_mesh = meshes.add(build_merged_box_mesh(&[
@@ -823,10 +841,16 @@ fn setup_shared_camera_and_assets(
         siege_wall_mesh,
         world_ground_mesh,
         solis_city_mesh,
+        solhaven_mesh,
+        aurenport_mesh,
         solis_village_mesh,
+        dominion_village_mesh,
         solis_fort_mesh,
         iron_city_mesh,
         iron_fort_mesh,
+        poi_font_mesh,
+        poi_shrine_mesh,
+        poi_ruins_mesh,
         sanctum_mesh,
         ashen_forge_mesh,
         storm_spire_mesh,
@@ -1101,22 +1125,27 @@ fn spawn_world_map_scene(
         ));
     }
 
-    // Expanded stylized pine forest clusters seated on real 3D terrain elevation!
-    for (tx, tz) in [
-        (-54.0, -5.0), (-51.0, -2.0), (-56.0, -8.5),
-        (-36.0, 18.0), (-32.0, 21.0), (-38.0, 22.0),
-        (-25.0, -32.0), (-22.0, -35.0), (-28.0, -34.0),
-        (-13.0, -19.0), (-10.0, -21.0), (-15.0, 4.0),
-        (-45.0, 11.0), (-48.0, 8.0), (-5.0, 26.0),
-        (18.0, -26.0), (24.0, -30.0), (32.0, -5.0),
-        (36.0, 18.0), (40.0, 20.0), (-60.0, 14.0),
-    ] {
+    // Dense stylized pine forest groves seated on real 3D terrain across the 152x104 continent!
+    for (i, &(tx, tz)) in [
+        (-54.0, -5.0), (-51.0, -2.0), (-56.0, -8.5), (-49.0, -16.0), (-53.0, -21.0),
+        (-36.0, 18.0), (-32.0, 21.0), (-38.0, 22.0), (-42.0, 15.0), (-35.0, 12.0),
+        (-25.0, -32.0), (-22.0, -35.0), (-28.0, -34.0), (-15.0, -36.0), (-32.0, -26.0),
+        (-13.0, -19.0), (-10.0, -21.0), (-15.0, 4.0), (-19.0, -2.0), (-24.0, -6.0),
+        (-45.0, 11.0), (-48.0, 8.0), (-5.0, 26.0), (-8.0, 31.0), (-2.0, 34.0),
+        (18.0, -26.0), (24.0, -30.0), (32.0, -5.0), (28.0, -16.0), (14.0, -12.0),
+        (36.0, 18.0), (40.0, 20.0), (-60.0, 14.0), (-58.0, 4.0), (-62.0, -14.0),
+        (18.0, 22.0), (22.0, 26.0), (34.0, 36.0), (16.0, 38.0), (50.0, 8.0),
+    ]
+    .iter()
+    .enumerate()
+    {
         let ty = world_terrain_height(tx, tz).max(0.05);
+        let sc = 1.05 + ((i * 7) % 5) as f32 * 0.14;
         commands
             .spawn((
                 Mesh3d(assets.pine_tree_mesh.clone()),
                 MeshMaterial3d(assets.cel_unit_mat.clone()),
-                Transform::from_xyz(tx, ty, tz).with_scale(Vec3::splat(1.25)),
+                Transform::from_xyz(tx, ty, tz).with_scale(Vec3::splat(sc)),
                 WorldSceneEntity,
             ))
             .with_children(|p| {
@@ -1128,28 +1157,69 @@ fn spawn_world_map_scene(
             });
     }
 
-    for s in &campaign.world.settlements {
-        let mesh = match (s.owner, s.kind) {
-            (StateId::KingdomOfSolis, SettlementKind::City) => assets.solis_city_mesh.clone(),
-            (StateId::KingdomOfSolis, SettlementKind::Village) => assets.solis_village_mesh.clone(),
-            (StateId::KingdomOfSolis, SettlementKind::Fortress) => assets.solis_fort_mesh.clone(),
-            (StateId::IronDominion, SettlementKind::Fortress) => assets.iron_fort_mesh.clone(),
-            (StateId::IronDominion, SettlementKind::Village) => assets.solis_village_mesh.clone(),
-            (StateId::IronDominion, SettlementKind::City) => assets.iron_city_mesh.clone(),
+    // Interactive Titan Quest World Shrines & Ancient Treasure Ruins!
+    for (p_idx, poi) in campaign.world.pois.iter().enumerate() {
+        let pmesh = match poi.kind {
+            PoiKind::HealingFont => assets.poi_font_mesh.clone(),
+            PoiKind::ExperienceShrine => assets.poi_shrine_mesh.clone(),
+            PoiKind::TreasureRuins => assets.poi_ruins_mesh.clone(),
         };
-        let sy = world_terrain_height(s.pos[0], s.pos[1]).max(0.05);
+        let py = world_terrain_height(poi.pos[0], poi.pos[1]).max(0.08);
         commands
             .spawn((
-                Mesh3d(mesh),
+                Mesh3d(pmesh),
                 MeshMaterial3d(assets.cel_unit_mat.clone()),
-                Transform::from_xyz(s.pos[0], sy, s.pos[1]).with_scale(Vec3::splat(1.18)),
+                Transform::from_xyz(poi.pos[0], py, poi.pos[1]).with_scale(Vec3::splat(1.15)),
                 WorldSceneEntity,
             ))
             .with_children(|p| {
                 p.spawn((
                     Mesh3d(assets.shadow_disc_mesh.clone()),
                     MeshMaterial3d(assets.shadow_mat.clone()),
-                    Transform::default().with_scale(Vec3::splat(3.2)),
+                    Transform::default().with_scale(Vec3::splat(1.8)),
+                ));
+            });
+        let p_lbl = if campaign.lang == Language::Ru {
+            &poi.name_ru
+        } else {
+            &poi.name_en
+        };
+        let p_col = match poi.kind {
+            PoiKind::HealingFont => Color::srgb(0.32, 1.0, 0.82),
+            PoiKind::ExperienceShrine => Color::srgb(1.0, 0.88, 0.32),
+            PoiKind::TreasureRuins => Color::srgb(1.0, 0.72, 0.24),
+        };
+        spawn_floating_label(&mut commands, font, p_lbl, p_col, MapLabelTarget::Poi(p_idx));
+    }
+
+    for s in &campaign.world.settlements {
+        // Unique architectural model per settlement & faction!
+        let mesh = match (s.name.as_str(), s.owner, s.kind) {
+            ("Solhaven", _, _) => assets.solhaven_mesh.clone(),
+            ("Aurenport", _, _) => assets.aurenport_mesh.clone(),
+            ("Dawn Fort", _, _) => assets.solis_fort_mesh.clone(),
+            ("Ashen Keep", _, _) => assets.iron_fort_mesh.clone(),
+            ("Ironhold", _, _) => assets.iron_city_mesh.clone(),
+            (_, StateId::KingdomOfSolis, SettlementKind::City) => assets.solis_city_mesh.clone(),
+            (_, StateId::KingdomOfSolis, SettlementKind::Village) => assets.solis_village_mesh.clone(),
+            (_, StateId::KingdomOfSolis, SettlementKind::Fortress) => assets.solis_fort_mesh.clone(),
+            (_, StateId::IronDominion, SettlementKind::Fortress) => assets.iron_fort_mesh.clone(),
+            (_, StateId::IronDominion, SettlementKind::Village) => assets.dominion_village_mesh.clone(),
+            (_, StateId::IronDominion, SettlementKind::City) => assets.iron_city_mesh.clone(),
+        };
+        let sy = world_terrain_height(s.pos[0], s.pos[1]).max(0.05);
+        commands
+            .spawn((
+                Mesh3d(mesh),
+                MeshMaterial3d(assets.cel_unit_mat.clone()),
+                Transform::from_xyz(s.pos[0], sy, s.pos[1]).with_scale(Vec3::splat(1.22)),
+                WorldSceneEntity,
+            ))
+            .with_children(|p| {
+                p.spawn((
+                    Mesh3d(assets.shadow_disc_mesh.clone()),
+                    MeshMaterial3d(assets.shadow_mat.clone()),
+                    Transform::default().with_scale(Vec3::splat(3.4)),
                 ));
             });
     }
@@ -2321,6 +2391,17 @@ fn update_world_map_sim(
                 );
                 campaign.banner_timer = 3.5;
             }
+            WorldEvent::PoiActivated { name_ru, name_en, kind } => {
+                let nm = if lang == Language::Ru { name_ru } else { name_en };
+                let eff = match kind {
+                    PoiKind::HealingFont => lang.t("HP полностью восстановлено!", "HP fully restored!"),
+                    PoiKind::ExperienceShrine => lang.t("+130 Опыта!", "+130 XP!"),
+                    PoiKind::TreasureRuins => lang.t("+140 золота и редкая добыча!", "+140 gold & rare loot!"),
+                };
+                campaign.banner_text = format!("{nm}: {eff}");
+                campaign.banner_timer = 3.2;
+                campaign.modal_dirty = true;
+            }
             _ => {}
         }
     }
@@ -2589,6 +2670,18 @@ fn update_world_labels_and_minimap(
                         continue;
                     }
                     Vec3::new(lord.pos[0], 3.4, lord.pos[1])
+                }
+                MapLabelTarget::Poi(idx) => {
+                    let Some(poi) = w.pois.get(idx) else {
+                        *vis = Visibility::Hidden;
+                        continue;
+                    };
+                    if poi.claimed {
+                        *vis = Visibility::Hidden;
+                        continue;
+                    }
+                    let py = world_terrain_height(poi.pos[0], poi.pos[1]).max(0.08);
+                    Vec3::new(poi.pos[0], py + 3.6, poi.pos[1])
                 }
             };
             if let Ok(screen_pos) = camera.world_to_viewport(cam_tf, world_pos) {
@@ -3596,20 +3689,31 @@ fn spawn_tactical_battle_scene(
     };
     sfx.spawn_loop(&mut commands, &sfx.battle_ambience, 0.18, BattleSceneEntity);
 
+    // Biome-Matched 3D Battlefield Terrain matching the exact World Map region where combat began!
+    let biome = campaign
+        .active_encounter
+        .map_or(BattleBiome::SolisPlains, |e| e.biome);
+    let dynamic_ground = meshes.add(build_battle_ground_mesh_for_biome(FIELD_HALF_SIZE, biome));
     commands.spawn((
-        Mesh3d(assets.battle_ground_mesh.clone()),
+        Mesh3d(dynamic_ground),
         MeshMaterial3d(assets.cel_ground_mat.clone()),
         Transform::default(),
         BattleSceneEntity,
     ));
 
-    // Real Multi-Layered 3D Siege Fortress (outer walls, gatehouse, inner keep, braziers!)
-    if campaign
+    // Real Multi-Layered 3D Siege Fortress styled uniquely for Solis Marble vs Iron Dominion Basalt!
+    if let Some(s_idx) = campaign
         .active_encounter
-        .map_or(false, |e| e.siege_settlement_idx.is_some())
+        .and_then(|e| e.siege_settlement_idx)
     {
+        let is_solis_fort = campaign
+            .world
+            .settlements
+            .get(s_idx)
+            .map_or(false, |s| s.owner == StateId::KingdomOfSolis);
+        let fort_mesh = meshes.add(build_siege_fortress_mesh(is_solis_fort));
         commands.spawn((
-            Mesh3d(assets.siege_wall_mesh.clone()),
+            Mesh3d(fort_mesh),
             MeshMaterial3d(assets.cel_stone_mat.clone()),
             Transform::from_xyz(0.0, 0.0, 11.5),
             BattleSceneEntity,

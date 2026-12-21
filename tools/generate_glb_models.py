@@ -461,9 +461,117 @@ def build_dominion_archer(out_path):
     m.write_glb(out_path)
 
 
+def build_solhaven_acropolis(out_path):
+    """Grand White-Marble Solis Capital with classical colonnade, golden dome & Sun Spire."""
+    m = MeshBuilder()
+    marble = [0.88, 0.85, 0.78, 1.0]
+    limestone = [0.72, 0.68, 0.60, 1.0]
+    gold = [0.98, 0.80, 0.24, 1.0]
+    royal_blue = [0.16, 0.44, 0.84, 1.0]
+
+    # Stepped white marble acropolis terrace
+    m.add_cylinder((0.0, 0.28, 0.0), 3.1, 2.85, 0.56, 8, limestone)
+    m.add_cylinder((0.0, 0.72, 0.0), 2.5, 2.35, 0.36, 8, marble)
+    # Classical perimeter columns
+    for i in range(8):
+        ang = (i / 8.0) * math.tau
+        cx, cz = math.cos(ang) * 2.15, math.sin(ang) * 2.15
+        m.add_cylinder((cx, 1.55, cz), 0.18, 0.16, 1.35, 6, marble)
+    # Central Pantheon Rotunda + Golden Dome
+    m.add_cylinder((0.0, 1.75, 0.0), 1.45, 1.38, 1.75, 10, marble)
+    m.add_cylinder((0.0, 2.82, 0.0), 1.52, 1.15, 0.55, 10, royal_blue)
+    m.add_cone((0.0, 3.65, 0.0), 1.18, 1.25, 10, gold)
+    # Soaring Sun Spire finial
+    m.add_cylinder((0.0, 4.75, 0.0), 0.10, 0.05, 1.25, 6, gold)
+    m.write_glb(out_path)
+
+
+def build_aurenport_harbor(out_path):
+    """Northern Coastal Port City with towering Stone Lighthouse & Wooden Pier."""
+    m = MeshBuilder()
+    stone = [0.74, 0.72, 0.66, 1.0]
+    blue = [0.18, 0.48, 0.82, 1.0]
+    wood = [0.46, 0.30, 0.16, 1.0]
+    beacon = [1.0, 0.90, 0.42, 1.0]
+
+    # Harbor seawall & stone quay
+    m.add_box((0.0, 0.32, 0.0), (4.4, 0.64, 3.2), stone)
+    # Merchant warehouses with blue roofs
+    m.add_box((-1.15, 1.05, -0.35), (1.45, 0.92, 1.35), stone)
+    m.add_cone((-1.15, 1.88, -0.35), 1.05, 0.82, 4, blue)
+    m.add_box((0.45, 0.95, 0.65), (1.25, 0.78, 1.10), stone)
+    m.add_cone((0.45, 1.65, 0.65), 0.88, 0.68, 4, blue)
+    # Tall Coastal Lighthouse with glowing golden lantern
+    m.add_cylinder((1.45, 2.25, -0.55), 0.62, 0.38, 3.6, 8, stone)
+    m.add_cylinder((1.45, 4.25, -0.55), 0.44, 0.44, 0.48, 8, beacon)
+    m.add_cone((1.45, 4.82, -0.55), 0.52, 0.72, 8, blue)
+    # Timber harbor pier extending outward
+    m.add_box((-0.6, 0.25, 2.25), (1.1, 0.22, 1.85), wood)
+    m.write_glb(out_path)
+
+
+def build_dawn_fort(out_path):
+    """Solis Border Star-Bastion Fortress with blue banner keep."""
+    m = MeshBuilder()
+    stone = [0.68, 0.66, 0.60, 1.0]
+    dark = [0.48, 0.46, 0.42, 1.0]
+    blue = [0.18, 0.44, 0.84, 1.0]
+    gold = [0.94, 0.78, 0.26, 1.0]
+
+    m.add_cylinder((0.0, 0.55, 0.0), 2.45, 2.25, 1.1, 6, dark)
+    m.add_box((0.0, 1.45, 0.0), (2.4, 1.3, 2.4), stone)
+    for sx in (-1.4, 1.4):
+        m.add_cylinder((sx, 1.65, 0.0), 0.54, 0.48, 2.4, 8, stone)
+        m.add_cone((sx, 3.25, 0.0), 0.62, 0.95, 8, blue)
+    m.add_cylinder((0.0, 2.75, 0.0), 0.10, 0.06, 1.6, 6, gold)
+    m.add_box((0.45, 3.25, 0.0), (0.85, 0.42, 0.08), blue)
+    m.write_glb(out_path)
+
+
+def build_ashen_keep(out_path):
+    """Iron Dominion Border Stronghold: jagged black basalt & glowing furnace core."""
+    m = MeshBuilder()
+    basalt = [0.22, 0.20, 0.22, 1.0]
+    crimson = [0.84, 0.16, 0.14, 1.0]
+    lava = [1.0, 0.42, 0.10, 1.0]
+
+    m.add_box((0.0, 0.65, 0.0), (3.4, 1.3, 3.0), basalt)
+    for sx in (-1.65, 1.65):
+        for sz in (-1.4, 1.4):
+            m.add_cone((sx, 2.1, sz), 0.52, 2.4, 5, basalt)
+    m.add_cylinder((0.0, 2.15, 0.0), 1.05, 0.72, 2.2, 6, basalt)
+    m.add_cylinder((0.0, 3.35, 0.0), 0.76, 0.80, 0.34, 6, lava)
+    m.add_cone((0.0, 4.15, 0.0), 0.72, 1.35, 6, crimson)
+    m.write_glb(out_path)
+
+
+def build_dominion_mining_village(out_path):
+    """Iron Dominion Ashland Mining & Smithy Settlement (dark slate huts + glowing forge)."""
+    m = MeshBuilder()
+    slate = [0.34, 0.32, 0.34, 1.0]
+    timber = [0.28, 0.20, 0.16, 1.0]
+    crimson = [0.68, 0.20, 0.16, 1.0]
+    ember = [1.0, 0.46, 0.12, 1.0]
+
+    m.add_cylinder((0.0, 0.05, 0.0), 2.1, 2.0, 0.10, 8, [0.36, 0.30, 0.26, 1.0])
+    # Dark smithy hall + glowing forge chimney
+    m.add_box((-0.75, 0.48, -0.45), (1.15, 0.86, 0.95), timber)
+    m.add_cone((-0.75, 1.20, -0.45), 0.92, 0.65, 4, slate)
+    m.add_cylinder((-1.25, 1.25, -0.45), 0.20, 0.16, 1.25, 6, slate)
+    m.add_box((-1.25, 1.92, -0.45), (0.24, 0.24, 0.24), ember)
+    # Miners' barracks
+    m.add_box((0.88, 0.44, 0.50), (0.98, 0.78, 0.88), timber)
+    m.add_cone((0.88, 1.12, 0.50), 0.80, 0.62, 4, crimson)
+    m.write_glb(out_path)
+
+
 if __name__ == "__main__":
     base = os.path.join("crates", "presentation", "assets", "models")
     build_solis_castle(os.path.join(base, "solis_castle.glb"))
+    build_solhaven_acropolis(os.path.join(base, "solhaven_acropolis.glb"))
+    build_aurenport_harbor(os.path.join(base, "aurenport_harbor.glb"))
+    build_dawn_fort(os.path.join(base, "dawn_fort.glb"))
+    build_ashen_keep(os.path.join(base, "ashen_keep.glb"))
     build_iron_citadel(os.path.join(base, "iron_citadel.glb"))
     build_stone_colossus(os.path.join(base, "stone_colossus.glb"))
     build_solis_knight(os.path.join(base, "solis_knight.glb"))
@@ -471,6 +579,7 @@ if __name__ == "__main__":
     build_solis_archer(os.path.join(base, "solis_archer.glb"))
     build_storm_mage(os.path.join(base, "storm_mage.glb"))
     build_medieval_village(os.path.join(base, "medieval_village.glb"))
+    build_dominion_mining_village(os.path.join(base, "dominion_mining_village.glb"))
     build_dominion_knight(os.path.join(base, "dominion_knight.glb"))
     build_dominion_raider(os.path.join(base, "dominion_raider.glb"))
     build_dominion_archer(os.path.join(base, "dominion_archer.glb"))
