@@ -40,8 +40,9 @@ use crate::{
         spawn_market_quests_modal, spawn_settings_modal, ModalRoot, UiAction, UiFont,
     },
     visuals::{
-        build_colossus_battle_mesh, build_hero_body_mesh, build_hero_shield_mesh,
-        build_hero_sword_mesh, build_pine_tree_mesh,
+        build_battle_ground_mesh, build_colossus_battle_mesh, build_hero_body_mesh,
+        build_hero_shield_mesh, build_hero_sword_mesh, build_pine_tree_mesh, build_slash_arc_mesh,
+        build_spark_mesh, build_world_ground_mesh,
     },
 };
 
@@ -96,6 +97,12 @@ struct CampaignAssets {
     routing_mat: Handle<StandardMaterial>,
     pulse_mat: Handle<StandardMaterial>,
     nova_warn_mat: Handle<StandardMaterial>,
+    spark_hit_mat: Handle<StandardMaterial>,
+    spark_gold_mat: Handle<StandardMaterial>,
+    spark_cyan_mat: Handle<StandardMaterial>,
+    slash_gold_mesh: Handle<Mesh>,
+    slash_storm_mesh: Handle<Mesh>,
+    spark_mesh: Handle<Mesh>,
     // World map miniatures
     world_ground_mesh: Handle<Mesh>,
     solis_city_mesh: Handle<Mesh>,
@@ -236,6 +243,36 @@ struct StaminaBarFill;
 #[derive(Component)]
 struct EnergyBarFill;
 
+#[derive(Component)]
+struct SlashVfx {
+    lifetime: f32,
+    max_life: f32,
+    spin_speed: f32,
+    base_scale: f32,
+}
+
+#[derive(Component)]
+struct SparkVfx {
+    vel: Vec3,
+    lifetime: f32,
+    max_life: f32,
+}
+
+#[derive(Clone, Copy)]
+enum HpBarTarget {
+    BattleUnit(usize),
+    DungeonEnemy(EntityId),
+}
+
+#[derive(Component)]
+struct FloatingHpBar {
+    target: HpBarTarget,
+    bar_width: f32,
+}
+
+#[derive(Component)]
+struct FloatingHpBarFill;
+
 pub fn run_prototype_d() {
     let config = GraphicsProfileConfig::survival_default();
 
@@ -319,7 +356,9 @@ pub fn run_prototype_d() {
                 sync_battle_hero,
                 sync_battle_units_and_banners,
                 sync_battle_projectiles,
+                update_combat_vfx,
                 update_battle_camera,
+                update_battle_hp_bars,
                 update_battle_hud,
             )
                 .chain()
@@ -337,7 +376,9 @@ pub fn run_prototype_d() {
                 handle_dungeon_exit,
                 step_dungeon_sim,
                 sync_dungeon_visuals,
+                update_combat_vfx,
                 update_dungeon_camera,
+                update_dungeon_hp_bars,
                 update_dungeon_hud,
             )
                 .chain()
@@ -405,35 +446,27 @@ fn setup_shared_camera_and_assets(
         unlit: true,
         ..default()
     });
+    let spark_hit_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.42, 0.14),
+        unlit: true,
+        ..default()
+    });
+    let spark_gold_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.90, 0.34),
+        unlit: true,
+        ..default()
+    });
+    let spark_cyan_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.32, 0.96, 1.0),
+        unlit: true,
+        ..default()
+    });
+    let slash_gold_mesh = meshes.add(build_slash_arc_mesh([1.0, 0.92, 0.62, 1.0]));
+    let slash_storm_mesh = meshes.add(build_slash_arc_mesh([0.28, 0.96, 1.0, 1.0]));
+    let spark_mesh = meshes.add(build_spark_mesh());
 
-    // World map terrain
-    let world_ground_mesh = meshes.add(build_merged_box_mesh(&[
-        (
-            Vec3::new(-WORLD_HALF_X * 0.55, -0.30, 0.0),
-            Vec3::new(WORLD_HALF_X * 1.15, 0.4, WORLD_HALF_Z * 2.4),
-            [0.24, 0.38, 0.20, 1.0],
-        ),
-        (
-            Vec3::new(WORLD_HALF_X * 0.55, -0.30, 0.0),
-            Vec3::new(WORLD_HALF_X * 1.15, 0.4, WORLD_HALF_Z * 2.4),
-            [0.32, 0.29, 0.24, 1.0],
-        ),
-        (
-            Vec3::new(1.5, -0.18, 0.0),
-            Vec3::new(2.2, 0.22, WORLD_HALF_Z * 2.2),
-            [0.18, 0.42, 0.62, 1.0],
-        ),
-        (
-            Vec3::new(1.5, -0.02, 1.0),
-            Vec3::new(3.2, 0.14, 2.6),
-            [0.54, 0.50, 0.44, 1.0],
-        ),
-        (
-            Vec3::new(-8.2, -0.06, -7.5),
-            Vec3::new(12.0, 0.06, 1.1),
-            [0.52, 0.44, 0.30, 1.0],
-        ),
-    ]));
+    // World map terrain (hills, winding Great Divide river, Sunken Lake, bridges, trade roads)
+    let world_ground_mesh = meshes.add(build_world_ground_mesh(WORLD_HALF_X, WORLD_HALF_Z));
 
     let solis_city_mesh = meshes.add(build_merged_box_mesh(&[
         (Vec3::new(0.0, 0.65, 0.0), Vec3::new(3.4, 1.3, 3.4), [0.64, 0.62, 0.56, 1.0]),
@@ -531,18 +564,7 @@ fn setup_shared_camera_and_assets(
     ]));
 
     // Battle & Dungeon meshes
-    let battle_ground_mesh = meshes.add(build_merged_box_mesh(&[
-        (
-            Vec3::new(0.0, -0.25, 0.0),
-            Vec3::new(FIELD_HALF_SIZE * 2.4, 0.4, FIELD_HALF_SIZE * 2.4),
-            [0.24, 0.33, 0.20, 1.0],
-        ),
-        (
-            Vec3::new(0.0, -0.02, 0.0),
-            Vec3::new(10.0, 0.06, FIELD_HALF_SIZE * 2.0),
-            [0.39, 0.35, 0.27, 1.0],
-        ),
-    ]));
+    let battle_ground_mesh = meshes.add(build_battle_ground_mesh(FIELD_HALF_SIZE));
 
     let dungeon_ground_mesh = meshes.add(build_merged_box_mesh(&[
         // Dark stone floor
@@ -696,6 +718,12 @@ fn setup_shared_camera_and_assets(
         routing_mat,
         pulse_mat,
         nova_warn_mat,
+        spark_hit_mat,
+        spark_gold_mat,
+        spark_cyan_mat,
+        slash_gold_mesh,
+        slash_storm_mesh,
+        spark_mesh,
         world_ground_mesh,
         solis_city_mesh,
         solis_village_mesh,
@@ -2315,6 +2343,20 @@ fn spawn_dungeon_scene(
                     DungeonEnemySword { id: enemy.id },
                 ));
             });
+
+        let (bar_w, bar_h, bar_col) = if is_boss {
+            (110.0, 9.0, Color::srgb(0.28, 0.88, 1.0))
+        } else {
+            (46.0, 5.0, Color::srgb(0.92, 0.24, 0.24))
+        };
+        spawn_floating_hp_bar(
+            &mut commands,
+            HpBarTarget::DungeonEnemy(enemy.id),
+            bar_w,
+            bar_h,
+            bar_col,
+            true,
+        );
     }
 
     // Dungeon HUD — Top-left
@@ -2433,9 +2475,11 @@ fn handle_dungeon_exit(
 }
 
 fn step_dungeon_sim(
+    mut commands: Commands,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
+    assets: Res<CampaignAssets>,
     mut campaign: ResMut<CampaignState>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -2500,11 +2544,33 @@ fn step_dungeon_sim(
 
         let mut events_copy = Vec::new();
         let mut boss_just_died = false;
+        let mut hero_pos = [0.0_f32; 2];
+        let mut hero_yaw = 0.0_f32;
+        let did_attack_click = input.attack_pressed;
         if let Some(d) = campaign.dungeon.as_mut() {
             let was_cleared = d.is_cleared();
             d.step(FIXED_DT, input);
             events_copy = d.events.clone();
             boss_just_died = !was_cleared && d.is_cleared();
+            hero_pos = d.hero.pos;
+            hero_yaw = d.hero.yaw;
+        }
+
+        let storm_forged = campaign.world.shard.application == Some(ShardApplication::ForgeWeapon);
+        if did_attack_click {
+            spawn_slash_vfx(
+                &mut commands,
+                if storm_forged {
+                    assets.slash_storm_mesh.clone()
+                } else {
+                    assets.slash_gold_mesh.clone()
+                },
+                assets.normal_mat.clone(),
+                Vec3::new(hero_pos[0], 1.10, hero_pos[1]),
+                hero_yaw,
+                1.05,
+                true,
+            );
         }
 
         if boss_just_died {
@@ -2512,11 +2578,69 @@ fn step_dungeon_sim(
                 "STORM WARDEN DEFEATED! SHARD CLAIMED — Press [Enter] to Return!".to_string();
             campaign.banner_timer = 99.0;
         }
+        let strike_origin = Vec3::new(
+            hero_pos[0] + hero_yaw.sin() * 1.2,
+            1.15,
+            hero_pos[1] + hero_yaw.cos() * 1.2,
+        );
         for ev in events_copy {
             match ev {
+                CombatEvent::HeroHitEnemy { .. } => {
+                    spawn_sparks_vfx(
+                        &mut commands,
+                        assets.spark_mesh.clone(),
+                        assets.spark_hit_mat.clone(),
+                        strike_origin,
+                        6,
+                        5.2,
+                        true,
+                    );
+                }
+                CombatEvent::EnemyHitHero { .. } => {
+                    spawn_sparks_vfx(
+                        &mut commands,
+                        assets.spark_mesh.clone(),
+                        assets.spark_hit_mat.clone(),
+                        Vec3::new(hero_pos[0], 1.15, hero_pos[1]),
+                        5,
+                        4.2,
+                        true,
+                    );
+                }
+                CombatEvent::HeroBlocked { .. } => {
+                    spawn_sparks_vfx(
+                        &mut commands,
+                        assets.spark_mesh.clone(),
+                        assets.spark_gold_mat.clone(),
+                        strike_origin,
+                        5,
+                        4.5,
+                        true,
+                    );
+                }
                 CombatEvent::HeroParried { .. } => {
                     campaign.banner_text = "PERFECT PARRY!".to_string();
                     campaign.banner_timer = 1.1;
+                    spawn_sparks_vfx(
+                        &mut commands,
+                        assets.spark_mesh.clone(),
+                        assets.spark_gold_mat.clone(),
+                        strike_origin,
+                        10,
+                        6.8,
+                        true,
+                    );
+                }
+                CombatEvent::ShardPulseCast => {
+                    spawn_sparks_vfx(
+                        &mut commands,
+                        assets.spark_mesh.clone(),
+                        assets.spark_cyan_mat.clone(),
+                        Vec3::new(hero_pos[0], 1.1, hero_pos[1]),
+                        12,
+                        8.0,
+                        true,
+                    );
                 }
                 CombatEvent::HeroDodged => {
                     campaign.banner_text = "DODGED!".to_string();
@@ -2934,6 +3058,21 @@ fn spawn_tactical_battle_scene(
             UnitVisual { index: idx },
             BattleSceneEntity,
         ));
+        let (bar_w, bar_h, bar_col) = if u.is_colossus_boss {
+            (120.0, 10.0, Color::srgb(0.28, 0.96, 0.48))
+        } else if u.side == UnitSide::Ally {
+            (34.0, 4.5, Color::srgb(0.26, 0.86, 0.42))
+        } else {
+            (34.0, 4.5, Color::srgb(0.92, 0.24, 0.24))
+        };
+        spawn_floating_hp_bar(
+            &mut commands,
+            HpBarTarget::BattleUnit(idx),
+            bar_w,
+            bar_h,
+            bar_col,
+            false,
+        );
     }
 
     commands
@@ -3151,9 +3290,11 @@ fn handle_battle_orders_and_exit(
 }
 
 fn step_tactical_battle_sim(
+    mut commands: Commands,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
+    assets: Res<CampaignAssets>,
     mut campaign: ResMut<CampaignState>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -3241,20 +3382,118 @@ fn step_tactical_battle_sim(
         ability_pressed = false;
 
         let mut events_copy = Vec::new();
+        let mut hero_pos = [0.0_f32; 2];
+        let mut hero_yaw = 0.0_f32;
+        let did_attack_click = input.attack_pressed;
         if let Some(battle) = campaign.battle.as_mut() {
             battle.step(FIXED_DT, input);
             events_copy = battle.events.clone();
+            hero_pos = battle.hero.pos;
+            hero_yaw = battle.hero.yaw;
         }
 
+        let storm_forged = campaign.world.shard.application == Some(ShardApplication::ForgeWeapon);
+        if did_attack_click {
+            spawn_slash_vfx(
+                &mut commands,
+                if storm_forged {
+                    assets.slash_storm_mesh.clone()
+                } else {
+                    assets.slash_gold_mesh.clone()
+                },
+                assets.normal_mat.clone(),
+                Vec3::new(hero_pos[0], 1.10, hero_pos[1]),
+                hero_yaw,
+                1.08,
+                false,
+            );
+        }
+
+        let strike_origin = Vec3::new(
+            hero_pos[0] + hero_yaw.sin() * 1.25,
+            1.15,
+            hero_pos[1] + hero_yaw.cos() * 1.25,
+        );
         for ev in events_copy {
             match ev {
+                CommandEvent::HeroHitUnit { .. } => {
+                    spawn_sparks_vfx(
+                        &mut commands,
+                        assets.spark_mesh.clone(),
+                        assets.spark_hit_mat.clone(),
+                        strike_origin,
+                        6,
+                        5.2,
+                        false,
+                    );
+                }
+                CommandEvent::HeroBlocked { .. } => {
+                    spawn_sparks_vfx(
+                        &mut commands,
+                        assets.spark_mesh.clone(),
+                        assets.spark_gold_mat.clone(),
+                        strike_origin,
+                        5,
+                        4.5,
+                        false,
+                    );
+                }
                 CommandEvent::HeroParried => {
                     campaign.banner_text = "PERFECT PARRY!".to_string();
                     campaign.banner_timer = 1.0;
+                    spawn_sparks_vfx(
+                        &mut commands,
+                        assets.spark_mesh.clone(),
+                        assets.spark_gold_mat.clone(),
+                        strike_origin,
+                        10,
+                        6.8,
+                        false,
+                    );
                 }
                 CommandEvent::ShardPulseCast => {
                     campaign.banner_text = "STORM SHARD PULSE!".to_string();
                     campaign.banner_timer = 1.0;
+                    spawn_sparks_vfx(
+                        &mut commands,
+                        assets.spark_mesh.clone(),
+                        assets.spark_cyan_mat.clone(),
+                        Vec3::new(hero_pos[0], 1.1, hero_pos[1]),
+                        12,
+                        8.0,
+                        false,
+                    );
+                }
+                CommandEvent::WarCryCast => {
+                    spawn_sparks_vfx(
+                        &mut commands,
+                        assets.spark_mesh.clone(),
+                        assets.spark_gold_mat.clone(),
+                        Vec3::new(hero_pos[0], 1.5, hero_pos[1]),
+                        10,
+                        6.0,
+                        false,
+                    );
+                }
+                CommandEvent::StormDashCast => {
+                    spawn_slash_vfx(
+                        &mut commands,
+                        assets.slash_storm_mesh.clone(),
+                        assets.normal_mat.clone(),
+                        Vec3::new(hero_pos[0], 1.15, hero_pos[1]),
+                        hero_yaw,
+                        1.85,
+                        false,
+                    );
+                    spawn_sparks_vfx(
+                        &mut commands,
+                        assets.spark_mesh.clone(),
+                        assets.spark_cyan_mat.clone(),
+                        strike_origin,
+                        8,
+                        7.2,
+                        false,
+                    );
                 }
                 CommandEvent::Victory => {
                     campaign.banner_text = "VICTORY! Press [Enter] to Return to Global Map".to_string();
@@ -3608,5 +3847,236 @@ fn update_battle_hud(
     }
     for mut n in &mut ener_q {
         n.width = Val::Percent((h.energy / h.max_energy * 100.0).clamp(0.0, 100.0));
+    }
+}
+
+fn spawn_slash_vfx(
+    commands: &mut Commands,
+    mesh: Handle<Mesh>,
+    mat: Handle<StandardMaterial>,
+    pos: Vec3,
+    yaw: f32,
+    scale: f32,
+    is_dungeon: bool,
+) {
+    let mut e = commands.spawn((
+        Mesh3d(mesh),
+        MeshMaterial3d(mat),
+        Transform::from_translation(pos)
+            .with_rotation(Quat::from_rotation_y(yaw - 0.55))
+            .with_scale(Vec3::splat(scale)),
+        SlashVfx {
+            lifetime: 0.18,
+            max_life: 0.18,
+            spin_speed: 6.5,
+            base_scale: scale,
+        },
+    ));
+    if is_dungeon {
+        e.insert(DungeonSceneEntity);
+    } else {
+        e.insert(BattleSceneEntity);
+    }
+}
+
+fn spawn_sparks_vfx(
+    commands: &mut Commands,
+    mesh: Handle<Mesh>,
+    mat: Handle<StandardMaterial>,
+    origin: Vec3,
+    count: usize,
+    speed: f32,
+    is_dungeon: bool,
+) {
+    for i in 0..count {
+        let ang = (i as f32 / count as f32) * std::f32::consts::TAU + (i as f32 * 0.37);
+        let up = 2.2 + ((i * 3) % 4) as f32 * 0.9;
+        let vel = Vec3::new(ang.cos() * speed, up, ang.sin() * speed);
+        let mut e = commands.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(mat.clone()),
+            Transform::from_translation(origin),
+            SparkVfx {
+                vel,
+                lifetime: 0.32,
+                max_life: 0.32,
+            },
+        ));
+        if is_dungeon {
+            e.insert(DungeonSceneEntity);
+        } else {
+            e.insert(BattleSceneEntity);
+        }
+    }
+}
+
+fn spawn_floating_hp_bar(
+    commands: &mut Commands,
+    target: HpBarTarget,
+    width: f32,
+    height: f32,
+    fill_color: Color,
+    is_dungeon: bool,
+) {
+    let mut e = commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(-200.0),
+            top: Val::Px(-200.0),
+            width: Val::Px(width),
+            height: Val::Px(height),
+            padding: UiRect::all(Val::Px(1.0)),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.04, 0.05, 0.08, 0.82)),
+        Visibility::Hidden,
+        FloatingHpBar {
+            target,
+            bar_width: width,
+        },
+    ));
+    if is_dungeon {
+        e.insert(DungeonSceneEntity);
+    } else {
+        e.insert(BattleSceneEntity);
+    }
+    e.with_children(|p| {
+        p.spawn((
+            Node {
+                width: Val::Px(width - 2.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+            BackgroundColor(fill_color),
+            FloatingHpBarFill,
+        ));
+    });
+}
+
+fn update_combat_vfx(
+    time: Res<Time>,
+    mut commands: Commands,
+    mut slashes: Query<(Entity, &mut SlashVfx, &mut Transform), Without<SparkVfx>>,
+    mut sparks: Query<(Entity, &mut SparkVfx, &mut Transform), Without<SlashVfx>>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    for (entity, mut slash, mut tf) in &mut slashes {
+        slash.lifetime -= dt;
+        if slash.lifetime <= 0.0 {
+            commands.entity(entity).despawn_recursive();
+            continue;
+        }
+        let ratio = (slash.lifetime / slash.max_life).clamp(0.0, 1.0);
+        tf.rotate_y(slash.spin_speed * dt);
+        let s = slash.base_scale * (1.0 + (1.0 - ratio) * 0.25);
+        tf.scale = Vec3::new(s, (ratio * 1.4).min(1.0), s);
+    }
+
+    for (entity, mut spark, mut tf) in &mut sparks {
+        spark.lifetime -= dt;
+        if spark.lifetime <= 0.0 {
+            commands.entity(entity).despawn_recursive();
+            continue;
+        }
+        spark.vel.y -= 14.0 * dt;
+        tf.translation += spark.vel * dt;
+        if tf.translation.y < 0.05 {
+            tf.translation.y = 0.05;
+            spark.vel.y = -spark.vel.y * 0.35;
+        }
+        let ratio = (spark.lifetime / spark.max_life).clamp(0.0, 1.0);
+        tf.scale = Vec3::splat(ratio.max(0.1));
+    }
+}
+
+fn update_battle_hp_bars(
+    campaign: Res<CampaignState>,
+    cam_q: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    mut bar_q: Query<(&FloatingHpBar, &mut Node, &mut Visibility, &Children), Without<FloatingHpBarFill>>,
+    mut fill_q: Query<&mut Node, With<FloatingHpBarFill>>,
+) {
+    let Some(battle) = campaign.battle.as_ref() else {
+        return;
+    };
+    let Ok((camera, cam_tf)) = cam_q.get_single() else {
+        return;
+    };
+
+    for (bar, mut node, mut vis, children) in &mut bar_q {
+        let HpBarTarget::BattleUnit(idx) = bar.target else {
+            continue;
+        };
+        let Some(u) = battle.units.get(idx) else {
+            *vis = Visibility::Hidden;
+            continue;
+        };
+        if !u.alive {
+            *vis = Visibility::Hidden;
+            continue;
+        }
+        // Always show boss bar; for normal soldiers show once damaged to keep battlefield crisp
+        let ratio = (u.hp / u.max_hp).clamp(0.0, 1.0);
+        if !u.is_colossus_boss && ratio >= 0.995 {
+            *vis = Visibility::Hidden;
+            continue;
+        }
+        let y_offset = if u.is_colossus_boss { 4.8 } else { 2.25 };
+        let world_pos = Vec3::new(u.pos[0], y_offset, u.pos[1]);
+        if let Ok(screen_pos) = camera.world_to_viewport(cam_tf, world_pos) {
+            node.left = Val::Px(screen_pos.x - bar.bar_width * 0.5);
+            node.top = Val::Px(screen_pos.y - 8.0);
+            *vis = Visibility::Inherited;
+            if let Some(&child) = children.first() {
+                if let Ok(mut fill_node) = fill_q.get_mut(child) {
+                    fill_node.width = Val::Px((bar.bar_width - 2.0) * ratio);
+                }
+            }
+        } else {
+            *vis = Visibility::Hidden;
+        }
+    }
+}
+
+fn update_dungeon_hp_bars(
+    campaign: Res<CampaignState>,
+    cam_q: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    mut bar_q: Query<(&FloatingHpBar, &mut Node, &mut Visibility, &Children), Without<FloatingHpBarFill>>,
+    mut fill_q: Query<&mut Node, With<FloatingHpBarFill>>,
+) {
+    let Some(d) = campaign.dungeon.as_ref() else {
+        return;
+    };
+    let Ok((camera, cam_tf)) = cam_q.get_single() else {
+        return;
+    };
+
+    for (bar, mut node, mut vis, children) in &mut bar_q {
+        let HpBarTarget::DungeonEnemy(id) = bar.target else {
+            continue;
+        };
+        let Some(e) = find_dungeon_enemy(d, id) else {
+            *vis = Visibility::Hidden;
+            continue;
+        };
+        if !e.is_alive() {
+            *vis = Visibility::Hidden;
+            continue;
+        }
+        let is_boss = e.id == d.boss_id;
+        let ratio = (e.hp / e.max_hp).clamp(0.0, 1.0);
+        let y_offset = if is_boss { 3.1 } else { 2.3 };
+        let world_pos = Vec3::new(e.pos[0], y_offset, e.pos[1]);
+        if let Ok(screen_pos) = camera.world_to_viewport(cam_tf, world_pos) {
+            node.left = Val::Px(screen_pos.x - bar.bar_width * 0.5);
+            node.top = Val::Px(screen_pos.y - 8.0);
+            *vis = Visibility::Inherited;
+            if let Some(&child) = children.first() {
+                if let Ok(mut fill_node) = fill_q.get_mut(child) {
+                    fill_node.width = Val::Px((bar.bar_width - 2.0) * ratio);
+                }
+            }
+        } else {
+            *vis = Visibility::Hidden;
+        }
     }
 }
