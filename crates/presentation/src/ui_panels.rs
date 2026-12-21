@@ -72,6 +72,13 @@ pub enum UiAction {
     PledgeVassalage(StateId),
     StartSiege(usize),
     CloseDiplomacy,
+    // Warband-style World Map Bottom Toolbar
+    OpenInventory,
+    OpenArmy,
+    OpenMarket,
+    OpenDiplomacy,
+    OpenSettings,
+    QuickSave,
 }
 
 pub fn spawn_loot_modal(
@@ -99,7 +106,7 @@ pub fn spawn_loot_modal(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.96)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
             BorderColor(Color::srgb(0.88, 0.72, 0.28)),
             ModalRoot,
         ))
@@ -225,7 +232,7 @@ pub fn spawn_inventory_modal(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.96)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
             BorderColor(Color::srgb(0.34, 0.58, 0.86)),
             ModalRoot,
         ))
@@ -296,7 +303,7 @@ pub fn spawn_inventory_modal(
                         row_gap: Val::Px(8.0),
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0.09, 0.11, 0.16, 0.95)),
+                    BackgroundColor(Color::srgba(0.16, 0.14, 0.11, 0.96)),
                 ))
                 .with_children(|left| {
                     left.spawn((
@@ -380,7 +387,7 @@ pub fn spawn_inventory_modal(
                                 align_items: AlignItems::Center,
                                 ..default()
                             },
-                            BackgroundColor(Color::srgba(0.14, 0.16, 0.22, 0.95)),
+                            BackgroundColor(Color::srgba(0.08, 0.08, 0.07, 0.98)),
                         ))
                         .with_children(|srow| {
                             if let Some(it) = opt {
@@ -435,7 +442,7 @@ pub fn spawn_inventory_modal(
                         row_gap: Val::Px(6.0),
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0.09, 0.11, 0.16, 0.95)),
+                    BackgroundColor(Color::srgba(0.16, 0.14, 0.11, 0.96)),
                 ))
                 .with_children(|right| {
                     let sell_hint = if can_sell {
@@ -481,7 +488,7 @@ pub fn spawn_inventory_modal(
                                         column_gap: Val::Px(8.0),
                                         ..default()
                                     },
-                                    BackgroundColor(Color::srgba(0.14, 0.16, 0.22, 0.95)),
+                                    BackgroundColor(Color::srgba(0.08, 0.08, 0.07, 0.98)),
                                 ))
                                 .with_children(|irow| {
                                     irow.spawn(Node {
@@ -559,12 +566,14 @@ fn spawn_action_button(
         .spawn((
             Button,
             Node {
-                padding: UiRect::axes(Val::Px(9.0), Val::Px(5.0)),
+                padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
+                border: UiRect::all(Val::Px(1.5)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..default()
             },
             BackgroundColor(bg),
+            BorderColor(Color::srgb(0.72, 0.58, 0.28)),
             action,
         ))
         .with_children(|btn| {
@@ -607,7 +616,7 @@ pub fn spawn_market_quests_modal(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.96)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
             BorderColor(Color::srgb(0.84, 0.68, 0.28)),
             ModalRoot,
         ))
@@ -688,7 +697,7 @@ pub fn spawn_market_quests_modal(
                         row_gap: Val::Px(4.0),
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0.09, 0.11, 0.16, 0.95)),
+                    BackgroundColor(Color::srgba(0.16, 0.14, 0.11, 0.96)),
                 ))
                 .with_children(|left| {
                     left.spawn((
@@ -712,7 +721,7 @@ pub fn spawn_market_quests_modal(
                                 align_items: AlignItems::Center,
                                 ..default()
                             },
-                            BackgroundColor(Color::srgba(0.14, 0.16, 0.22, 0.95)),
+                            BackgroundColor(Color::srgba(0.08, 0.08, 0.07, 0.98)),
                         ))
                         .with_children(|row| {
                             row.spawn((
@@ -760,7 +769,7 @@ pub fn spawn_market_quests_modal(
                         row_gap: Val::Px(8.0),
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0.09, 0.11, 0.16, 0.95)),
+                    BackgroundColor(Color::srgba(0.16, 0.14, 0.11, 0.96)),
                 ))
                 .with_children(|right| {
                     right.spawn((
@@ -809,7 +818,7 @@ pub fn spawn_market_quests_modal(
                                     align_items: AlignItems::Center,
                                     ..default()
                                 },
-                                BackgroundColor(Color::srgba(0.14, 0.16, 0.22, 0.95)),
+                                BackgroundColor(Color::srgba(0.08, 0.08, 0.07, 0.98)),
                             ))
                             .with_children(|qrow| {
                                 qrow.spawn(Node {
@@ -882,7 +891,7 @@ pub fn spawn_army_modal(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.96)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
             BorderColor(Color::srgb(0.32, 0.72, 0.92)),
             ModalRoot,
         ))
@@ -1041,7 +1050,7 @@ pub fn spawn_settings_modal(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.96)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
             BorderColor(Color::srgb(0.55, 0.65, 0.85)),
             ModalRoot,
         ))
@@ -1160,7 +1169,7 @@ pub fn spawn_diplomacy_modal(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.96)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.96)),
             BorderColor(Color::srgb(0.84, 0.68, 0.28)),
             ModalRoot,
         ))
@@ -1303,5 +1312,81 @@ pub fn spawn_diplomacy_modal(
                     TextColor(Color::srgb(0.80, 0.84, 0.90)),
                 ));
             }
+        });
+}
+
+/// Mount & Blade: Warband style bottom-center parchment & bronze clickable toolbar on the World Map.
+pub fn spawn_world_toolbar<M: Component>(
+    commands: &mut Commands,
+    font: &Handle<Font>,
+    lang: Language,
+    scene_marker: M,
+) {
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(10.0),
+                left: Val::Percent(18.0),
+                padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
+                column_gap: Val::Px(7.0),
+                align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.14, 0.12, 0.09, 0.94)),
+            BorderColor(Color::srgb(0.74, 0.60, 0.28)),
+            scene_marker,
+        ))
+        .with_children(|bar| {
+            spawn_action_button(
+                bar,
+                font,
+                lang.t("Персонаж [I]", "Hero [I]"),
+                Color::srgb(0.28, 0.22, 0.14),
+                UiAction::OpenInventory,
+            );
+            spawn_action_button(
+                bar,
+                font,
+                lang.t("Армия [U]", "Army [U]"),
+                Color::srgb(0.22, 0.28, 0.20),
+                UiAction::OpenArmy,
+            );
+            spawn_action_button(
+                bar,
+                font,
+                lang.t("Рынок [T]", "Market [T]"),
+                Color::srgb(0.34, 0.26, 0.14),
+                UiAction::OpenMarket,
+            );
+            spawn_action_button(
+                bar,
+                font,
+                lang.t("Дипломатия [G]", "Diplomacy [G]"),
+                Color::srgb(0.36, 0.18, 0.16),
+                UiAction::OpenDiplomacy,
+            );
+            spawn_action_button(
+                bar,
+                font,
+                lang.t("Настройки [O]", "Settings [O]"),
+                Color::srgb(0.22, 0.22, 0.26),
+                UiAction::OpenSettings,
+            );
+            spawn_action_button(
+                bar,
+                font,
+                lang.t("Сохр. [F9]", "Save [F9]"),
+                Color::srgb(0.18, 0.30, 0.28),
+                UiAction::QuickSave,
+            );
+            spawn_action_button(
+                bar,
+                font,
+                &format!("{} [L]", lang.code()),
+                Color::srgb(0.20, 0.26, 0.36),
+                UiAction::ToggleLanguage,
+            );
         });
 }

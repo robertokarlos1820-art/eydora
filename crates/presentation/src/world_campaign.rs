@@ -37,16 +37,17 @@ use crate::{
     build_merged_box_mesh,
     glb_loader::load_embedded_glb,
     i18n::{class_title, climate_label, item_name, shard_location_label, Language},
-    sfx::SfxAssets,
+    sfx::{AmbienceAudio, SfxAssets},
+    textures::build_painted_ground_texture,
     ui_panels::{
         load_embedded_cyrillic_font, spawn_army_modal, spawn_diplomacy_modal,
         spawn_inventory_modal, spawn_loot_modal, spawn_market_quests_modal, spawn_settings_modal,
-        ModalRoot, UiAction, UiFont,
+        spawn_world_toolbar, ModalRoot, UiAction, UiFont,
     },
     visuals::{
         build_battle_ground_mesh, build_hero_body_mesh, build_hero_shield_mesh,
-        build_hero_sword_mesh, build_pine_tree_mesh, build_slash_arc_mesh, build_spark_mesh,
-        build_world_ground_mesh,
+        build_hero_sword_mesh, build_pine_tree_mesh, build_ruined_column_mesh,
+        build_shadow_disc_mesh, build_slash_arc_mesh, build_spark_mesh, build_world_ground_mesh,
     },
 };
 
@@ -96,6 +97,8 @@ struct CampaignState {
 struct CampaignAssets {
     // Shared materials (unlit vertex colors -> 60-100 FPS on Intel UHD 610)
     normal_mat: Handle<StandardMaterial>,
+    ground_mat: Handle<StandardMaterial>,
+    shadow_mat: Handle<StandardMaterial>,
     hit_flash_mat: Handle<StandardMaterial>,
     telegraph_mat: Handle<StandardMaterial>,
     stagger_mat: Handle<StandardMaterial>,
@@ -108,6 +111,8 @@ struct CampaignAssets {
     slash_gold_mesh: Handle<Mesh>,
     slash_storm_mesh: Handle<Mesh>,
     spark_mesh: Handle<Mesh>,
+    shadow_disc_mesh: Handle<Mesh>,
+    ruined_column_mesh: Handle<Mesh>,
     // World map miniatures
     world_ground_mesh: Handle<Mesh>,
     solis_city_mesh: Handle<Mesh>,
@@ -282,7 +287,7 @@ pub fn run_prototype_d() {
     let config = GraphicsProfileConfig::survival_default();
 
     App::new()
-        .insert_resource(ClearColor(Color::srgb(0.44, 0.56, 0.68)))
+        .insert_resource(ClearColor(Color::srgb(0.60, 0.70, 0.78)))
         .insert_resource(CampaignState {
             world: WorldMapSim::new(),
             active_encounter: None,
@@ -403,6 +408,7 @@ fn setup_shared_camera_and_assets(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mut fonts: ResMut<Assets<Font>>,
     mut audio_assets: ResMut<Assets<AudioSource>>,
     mut next_state: ResMut<NextState<CampaignScreen>>,
@@ -410,15 +416,36 @@ fn setup_shared_camera_and_assets(
     let font_handle = load_embedded_cyrillic_font(&mut fonts);
     commands.insert_resource(UiFont(font_handle));
     commands.insert_resource(SfxAssets::build(&mut audio_assets));
-    // Persistent Low-End First camera (never recreated across scene transitions!)
+    // Persistent Low-End First camera with Warband/Titan-Quest distance horizon fog!
     commands.spawn((
         Camera3d::default(),
         Msaa::Off,
         Tonemapping::None,
         DebandDither::Disabled,
+        DistanceFog {
+            color: Color::srgb(0.62, 0.71, 0.78),
+            falloff: FogFalloff::Linear {
+                start: 38.0,
+                end: 105.0,
+            },
+            ..default()
+        },
         Transform::from_xyz(-10.0, 18.0, -20.0).looking_at(Vec3::new(-10.0, 0.0, -5.0), Vec3::Y),
     ));
 
+    let ground_tex = images.add(build_painted_ground_texture());
+    let ground_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: Some(ground_tex),
+        unlit: true,
+        ..default()
+    });
+    let shadow_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        ..default()
+    });
     let normal_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         unlit: true,
@@ -472,6 +499,8 @@ fn setup_shared_camera_and_assets(
     let slash_gold_mesh = meshes.add(build_slash_arc_mesh([1.0, 0.92, 0.62, 1.0]));
     let slash_storm_mesh = meshes.add(build_slash_arc_mesh([0.28, 0.96, 1.0, 1.0]));
     let spark_mesh = meshes.add(build_spark_mesh());
+    let shadow_disc_mesh = meshes.add(build_shadow_disc_mesh(0.65));
+    let ruined_column_mesh = meshes.add(build_ruined_column_mesh());
 
     // World map terrain (hills, winding Great Divide river, Sunken Lake, bridges, trade roads)
     let world_ground_mesh = meshes.add(build_world_ground_mesh(WORLD_HALF_X, WORLD_HALF_Z));
@@ -712,6 +741,8 @@ fn setup_shared_camera_and_assets(
 
     commands.insert_resource(CampaignAssets {
         normal_mat,
+        ground_mat,
+        shadow_mat,
         hit_flash_mat,
         telegraph_mat,
         stagger_mat,
@@ -724,6 +755,8 @@ fn setup_shared_camera_and_assets(
         slash_gold_mesh,
         slash_storm_mesh,
         spark_mesh,
+        shadow_disc_mesh,
+        ruined_column_mesh,
         world_ground_mesh,
         solis_city_mesh,
         solis_village_mesh,
@@ -798,8 +831,10 @@ fn spawn_world_map_scene(
     mut commands: Commands,
     mut campaign: ResMut<CampaignState>,
     assets: Res<CampaignAssets>,
+    sfx: Res<SfxAssets>,
     ui_font: Res<UiFont>,
 ) {
+    sfx.spawn_loop(&mut commands, &sfx.world_ambience, 0.16, WorldSceneEntity);
     // If returning from a victorious battle/dungeon with loot, immediately open the Loot Modal!
     if !campaign.world.pending_loot.is_empty() || campaign.show_character_panel {
         campaign.modal_dirty = true;
@@ -807,10 +842,20 @@ fn spawn_world_map_scene(
     let font = &ui_font.0;
     commands.spawn((
         Mesh3d(assets.world_ground_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
+        MeshMaterial3d(assets.ground_mat.clone()),
         Transform::default(),
         WorldSceneEntity,
     ));
+
+    // Classical Titan Quest ruined columns framing Sunken Sanctum
+    for (cx, cz) in [(-12.6, 12.6), (-7.4, 12.6), (-12.6, 16.4), (-7.4, 16.4)] {
+        commands.spawn((
+            Mesh3d(assets.ruined_column_mesh.clone()),
+            MeshMaterial3d(assets.normal_mat.clone()),
+            Transform::from_xyz(cx, 0.0, cz).with_scale(Vec3::splat(0.75)),
+            WorldSceneEntity,
+        ));
+    }
 
     for (mx, mz) in [
         (-28.0, 15.0),
@@ -1085,8 +1130,8 @@ fn spawn_world_map_scene(
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.06, 0.09, 0.11, 0.88)),
-            BorderColor(Color::srgb(0.55, 0.65, 0.78)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.90)),
+            BorderColor(Color::srgb(0.72, 0.58, 0.28)),
             WorldSceneEntity,
         ))
         .with_children(|mm| {
@@ -1152,31 +1197,8 @@ fn spawn_world_map_scene(
             }
         });
 
-    // Bottom legend
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                bottom: Val::Px(10.0),
-                left: Val::Px(10.0),
-                padding: UiRect::all(Val::Px(8.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.05, 0.06, 0.09, 0.80)),
-            WorldSceneEntity,
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                Text::new(""),
-                TextFont {
-                    font: font.clone(),
-                    font_size: 12.0,
-                    ..default()
-                },
-                TextColor(Color::srgb(0.84, 0.89, 0.94)),
-                WorldLegendText,
-            ));
-        });
+    // Warband-style clickable bottom parchment & bronze toolbar
+    spawn_world_toolbar(&mut commands, font, campaign.lang, WorldSceneEntity);
 }
 
 fn handle_modal_buttons(
@@ -1184,6 +1206,7 @@ fn handle_modal_buttons(
     mut campaign: ResMut<CampaignState>,
     mut sfx: ResMut<SfxAssets>,
     mut windows: Query<&mut Window>,
+    ambience_q: Query<Entity, With<AmbienceAudio>>,
     interaction_q: Query<(&Interaction, &UiAction), Changed<Interaction>>,
 ) {
     let lang = campaign.lang;
@@ -1194,6 +1217,7 @@ fn handle_modal_buttons(
         match *action {
             UiAction::TakeLoot(idx) => {
                 if let Some(it) = campaign.world.take_loot_item(idx) {
+                    sfx.play(&mut commands, &sfx.loot_take, 0.55);
                     let n = item_name(lang, &it);
                     campaign.banner_text = format!("{}: {n}", lang.t("Забрано в сумку", "Looted"));
                     campaign.banner_timer = 1.6;
@@ -1229,6 +1253,7 @@ fn handle_modal_buttons(
                     .equip_inventory_index(idx)
                     .is_some()
                 {
+                    sfx.play(&mut commands, &sfx.ui_equip, 0.62);
                     campaign.world.sync_hero_max_hp();
                     campaign.banner_text =
                         lang.t("Экипировка обновлена", "Equipment updated").to_string();
@@ -1238,6 +1263,7 @@ fn handle_modal_buttons(
             }
             UiAction::UseBagItem(idx) => {
                 if let Some((_, heal)) = campaign.world.player.character.use_inventory_index(idx) {
+                    sfx.play(&mut commands, &sfx.potion_drink, 0.65);
                     campaign.world.player.hero_hp = (campaign.world.player.hero_hp + heal)
                         .min(campaign.world.player.hero_max_hp);
                     campaign.banner_text = format!(
@@ -1250,6 +1276,7 @@ fn handle_modal_buttons(
             }
             UiAction::SellBagItem(idx) => {
                 if let Some((it, gold)) = campaign.world.sell_inventory_item(idx) {
+                    sfx.play(&mut commands, &sfx.coin_trade, 0.55);
                     let n = item_name(lang, &it);
                     campaign.banner_text = format!(
                         "{}: {n} (+{gold}{})",
@@ -1414,6 +1441,13 @@ fn handle_modal_buttons(
             }
             UiAction::ToggleMute => {
                 sfx.muted = !sfx.muted;
+                if sfx.muted {
+                    for e in &ambience_q {
+                        commands.entity(e).despawn_recursive();
+                    }
+                } else {
+                    sfx.spawn_loop(&mut commands, &sfx.world_ambience, 0.16, WorldSceneEntity);
+                }
                 campaign.modal_dirty = true;
             }
             UiAction::CloseSettings => {
@@ -1458,8 +1492,63 @@ fn handle_modal_buttons(
                 }
             }
             UiAction::CloseDiplomacy => {
+                sfx.play(&mut commands, &sfx.ui_click, 0.45);
                 campaign.show_diplomacy_panel = false;
                 campaign.modal_dirty = true;
+            }
+            UiAction::OpenInventory => {
+                sfx.play(&mut commands, &sfx.ui_click, 0.50);
+                campaign.show_character_panel = !campaign.show_character_panel;
+                campaign.show_market_panel = false;
+                campaign.show_army_panel = false;
+                campaign.show_settings_panel = false;
+                campaign.show_diplomacy_panel = false;
+                campaign.modal_dirty = true;
+            }
+            UiAction::OpenArmy => {
+                sfx.play(&mut commands, &sfx.ui_click, 0.50);
+                campaign.show_army_panel = !campaign.show_army_panel;
+                campaign.show_character_panel = false;
+                campaign.show_market_panel = false;
+                campaign.show_settings_panel = false;
+                campaign.show_diplomacy_panel = false;
+                campaign.modal_dirty = true;
+            }
+            UiAction::OpenMarket => {
+                sfx.play(&mut commands, &sfx.ui_click, 0.50);
+                campaign.show_market_panel = !campaign.show_market_panel;
+                campaign.show_character_panel = false;
+                campaign.show_army_panel = false;
+                campaign.show_settings_panel = false;
+                campaign.show_diplomacy_panel = false;
+                campaign.modal_dirty = true;
+            }
+            UiAction::OpenDiplomacy => {
+                sfx.play(&mut commands, &sfx.ui_click, 0.50);
+                campaign.show_diplomacy_panel = !campaign.show_diplomacy_panel;
+                campaign.show_character_panel = false;
+                campaign.show_market_panel = false;
+                campaign.show_army_panel = false;
+                campaign.show_settings_panel = false;
+                campaign.modal_dirty = true;
+            }
+            UiAction::OpenSettings => {
+                sfx.play(&mut commands, &sfx.ui_click, 0.50);
+                campaign.show_settings_panel = !campaign.show_settings_panel;
+                campaign.show_character_panel = false;
+                campaign.show_market_panel = false;
+                campaign.show_army_panel = false;
+                campaign.show_diplomacy_panel = false;
+                campaign.modal_dirty = true;
+            }
+            UiAction::QuickSave => {
+                sfx.play(&mut commands, &sfx.coin_trade, 0.45);
+                let save = SaveGame::from_world(&campaign.world);
+                campaign.banner_text = match save.save_to_file(DEFAULT_SAVE_PATH) {
+                    Ok(()) => format!("{}: {DEFAULT_SAVE_PATH}", lang.t("Игра сохранена", "Game saved")),
+                    Err(e) => format!("{}: {e}", lang.t("Ошибка сохранения", "Save failed")),
+                };
+                campaign.banner_timer = 2.0;
             }
         }
     }
@@ -2342,6 +2431,11 @@ fn spawn_dungeon_scene(
         ))
         .with_children(|parent| {
             parent.spawn((
+                Mesh3d(assets.shadow_disc_mesh.clone()),
+                MeshMaterial3d(assets.shadow_mat.clone()),
+                Transform::default(),
+            ));
+            parent.spawn((
                 Mesh3d(body_mesh),
                 MeshMaterial3d(assets.normal_mat.clone()),
                 Transform::default(),
@@ -2717,6 +2811,7 @@ fn step_dungeon_sim(
                     );
                 }
                 CombatEvent::HeroDodged => {
+                    sfx.play(&mut commands, &sfx.dodge_whoosh, 0.55);
                     campaign.banner_text = "DODGED!".to_string();
                     campaign.banner_timer = 0.8;
                 }
@@ -3025,19 +3120,53 @@ fn spawn_tactical_battle_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     campaign: Res<CampaignState>,
     assets: Res<CampaignAssets>,
+    sfx: Res<SfxAssets>,
     ui_font: Res<UiFont>,
 ) {
     let font = &ui_font.0;
     let Some(battle) = campaign.battle.as_ref() else {
         return;
     };
+    sfx.spawn_loop(&mut commands, &sfx.battle_ambience, 0.18, BattleSceneEntity);
 
     commands.spawn((
         Mesh3d(assets.battle_ground_mesh.clone()),
-        MeshMaterial3d(assets.normal_mat.clone()),
+        MeshMaterial3d(assets.ground_mat.clone()),
         Transform::default(),
         BattleSceneEntity,
     ));
+
+    // Classical Titan Quest ruined limestone columns & Warband trees framing the battlefield
+    for (cx, cz) in [
+        (-16.0, -14.0),
+        (16.0, -14.0),
+        (-18.0, 12.0),
+        (18.0, 12.0),
+        (-12.0, 17.0),
+        (12.0, 17.0),
+    ] {
+        commands.spawn((
+            Mesh3d(assets.ruined_column_mesh.clone()),
+            MeshMaterial3d(assets.normal_mat.clone()),
+            Transform::from_xyz(cx, 0.0, cz),
+            BattleSceneEntity,
+        ));
+    }
+    for (tx, tz) in [
+        (-20.0, -6.0),
+        (-21.0, 4.0),
+        (20.0, -5.0),
+        (21.0, 6.0),
+        (-6.0, 20.0),
+        (7.0, 20.0),
+    ] {
+        commands.spawn((
+            Mesh3d(assets.pine_tree_mesh.clone()),
+            MeshMaterial3d(assets.normal_mat.clone()),
+            Transform::from_xyz(tx, 0.0, tz).with_scale(Vec3::splat(1.35)),
+            BattleSceneEntity,
+        ));
+    }
 
     commands.spawn((
         Mesh3d(assets.banner0_mesh.clone()),
@@ -3080,6 +3209,11 @@ fn spawn_tactical_battle_scene(
             BattleSceneEntity,
         ))
         .with_children(|parent| {
+            parent.spawn((
+                Mesh3d(assets.shadow_disc_mesh.clone()),
+                MeshMaterial3d(assets.shadow_mat.clone()),
+                Transform::default(),
+            ));
             parent.spawn((
                 Mesh3d(body_mesh),
                 MeshMaterial3d(assets.normal_mat.clone()),
@@ -3125,13 +3259,22 @@ fn spawn_tactical_battle_scene(
                 (UnitSide::Enemy, _) => assets.enemy_vanguard_mesh.clone(),
             }
         };
-        commands.spawn((
-            Mesh3d(mesh),
-            MeshMaterial3d(assets.normal_mat.clone()),
-            Transform::from_xyz(u.pos[0], 0.0, u.pos[1]),
-            UnitVisual { index: idx },
-            BattleSceneEntity,
-        ));
+        commands
+            .spawn((
+                Mesh3d(mesh),
+                MeshMaterial3d(assets.normal_mat.clone()),
+                Transform::from_xyz(u.pos[0], 0.0, u.pos[1]),
+                UnitVisual { index: idx },
+                BattleSceneEntity,
+            ))
+            .with_children(|p| {
+                let sh_scale = if u.is_colossus_boss { 2.8 } else { 0.95 };
+                p.spawn((
+                    Mesh3d(assets.shadow_disc_mesh.clone()),
+                    MeshMaterial3d(assets.shadow_mat.clone()),
+                    Transform::default().with_scale(Vec3::splat(sh_scale)),
+                ));
+            });
         let (bar_w, bar_h, bar_col) = if u.is_colossus_boss {
             (120.0, 10.0, Color::srgb(0.28, 0.96, 0.48))
         } else if u.side == UnitSide::Ally {
@@ -3149,6 +3292,7 @@ fn spawn_tactical_battle_scene(
         );
     }
 
+    // Titan Quest style bronze-framed Top-Left Hero Status & Bars
     commands
         .spawn((
             Node {
@@ -3157,10 +3301,12 @@ fn spawn_tactical_battle_scene(
                 left: Val::Px(10.0),
                 padding: UiRect::all(Val::Px(10.0)),
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(4.0),
+                row_gap: Val::Px(5.0),
+                border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.06, 0.09, 0.82)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.92)),
+            BorderColor(Color::srgb(0.72, 0.58, 0.28)),
             BattleSceneEntity,
         ))
         .with_children(|parent| {
@@ -3171,12 +3317,61 @@ fn spawn_tactical_battle_scene(
                     font_size: 14.0,
                     ..default()
                 },
-                TextColor(Color::srgb(0.94, 0.96, 0.99)),
+                TextColor(Color::srgb(0.95, 0.90, 0.76)),
                 BattleHudHero,
             ));
-            spawn_bar(parent, Color::srgb(0.82, 0.18, 0.18), HpBarFill);
+            spawn_bar(parent, Color::srgb(0.82, 0.16, 0.16), HpBarFill);
             spawn_bar(parent, Color::srgb(0.24, 0.74, 0.34), StaminaBarFill);
-            spawn_bar(parent, Color::srgb(0.22, 0.68, 0.94), EnergyBarFill);
+            spawn_bar(parent, Color::srgb(0.20, 0.64, 0.92), EnergyBarFill);
+        });
+
+    // Titan Quest × Warband Bottom-Center Bronze Skill Hotbar
+    let lang = campaign.lang;
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(46.0),
+                left: Val::Percent(22.0),
+                padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
+                column_gap: Val::Px(6.0),
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.94)),
+            BorderColor(Color::srgb(0.76, 0.62, 0.28)),
+            BattleSceneEntity,
+        ))
+        .with_children(|bar| {
+            for (key, lbl, col) in [
+                ("ЛКМ", lang.t("Удар", "Strike"), Color::srgb(0.94, 0.86, 0.60)),
+                ("ПКМ", lang.t("Щит/Пар.", "Shield"), Color::srgb(0.78, 0.82, 0.88)),
+                ("Space", lang.t("Уклон.", "Dodge"), Color::srgb(0.55, 0.90, 0.62)),
+                ("Q", lang.t("Импульс", "Pulse"), Color::srgb(0.32, 0.94, 1.0)),
+                ("E", lang.t("Клич", "War Cry"), Color::srgb(1.0, 0.82, 0.30)),
+                ("C", lang.t("Рывок", "Dash"), Color::srgb(0.42, 0.88, 1.0)),
+            ] {
+                bar.spawn((
+                    Node {
+                        padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)),
+                        border: UiRect::all(Val::Px(1.5)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.07, 0.07, 0.06, 0.98)),
+                    BorderColor(Color::srgb(0.68, 0.54, 0.26)),
+                ))
+                .with_children(|slot| {
+                    slot.spawn((
+                        Text::new(format!("[{key}] {lbl}")),
+                        TextFont {
+                            font: font.clone(),
+                            font_size: 12.5,
+                            ..default()
+                        },
+                        TextColor(col),
+                    ));
+                });
+            }
         });
 
     commands
@@ -3186,9 +3381,11 @@ fn spawn_tactical_battle_scene(
                 top: Val::Px(10.0),
                 right: Val::Px(10.0),
                 padding: UiRect::all(Val::Px(10.0)),
+                border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.06, 0.09, 0.82)),
+            BackgroundColor(Color::srgba(0.11, 0.10, 0.08, 0.92)),
+            BorderColor(Color::srgb(0.72, 0.58, 0.28)),
             BattleSceneEntity,
         ))
         .with_children(|parent| {
@@ -3576,6 +3773,9 @@ fn step_tactical_battle_sim(
                         7.2,
                         false,
                     );
+                }
+                CommandEvent::HeroDodged => {
+                    sfx.play(&mut commands, &sfx.dodge_whoosh, 0.55);
                 }
                 CommandEvent::Victory => {
                     sfx.play(&mut commands, &sfx.victory_fanfare, 0.72);
