@@ -2200,32 +2200,8 @@ fn step_dungeon_sim(
     let mut dodge_pressed = keys.just_pressed(KeyCode::Space)
         || keys.just_pressed(KeyCode::ShiftLeft)
         || keys.just_pressed(KeyCode::ShiftRight);
-    let mut ability_pressed = keys.just_pressed(KeyCode::KeyQ);
-    let war_cry_pressed = keys.just_pressed(KeyCode::KeyE);
-    let storm_dash_pressed = keys.just_pressed(KeyCode::KeyC);
-
-    if war_cry_pressed {
-        if let Some(battle) = campaign.battle.as_mut() {
-            if battle.trigger_war_cry() {
-                campaign.banner_text = campaign
-                    .lang
-                    .t("БОЕВОЙ КЛИЧ! (+25 Мораль, +35 Вын.)", "WAR CRY! (+25 Morale, +35 Stam)")
-                    .to_string();
-                campaign.banner_timer = 1.4;
-            }
-        }
-    }
-    if storm_dash_pressed {
-        if let Some(battle) = campaign.battle.as_mut() {
-            if battle.trigger_storm_dash() {
-                campaign.banner_text = campaign
-                    .lang
-                    .t("РЫВОК КЛИНКА!", "STORM DASH!")
-                    .to_string();
-                campaign.banner_timer = 1.1;
-            }
-        }
-    }
+    let mut ability_pressed =
+        keys.just_pressed(KeyCode::KeyQ) || keys.just_pressed(KeyCode::KeyE);
 
     campaign.accumulator += dt;
     while campaign.accumulator >= FIXED_DT {
@@ -2934,30 +2910,29 @@ fn step_tactical_battle_sim(
         || keys.just_pressed(KeyCode::ShiftLeft)
         || keys.just_pressed(KeyCode::ShiftRight);
     let mut ability_pressed = keys.just_pressed(KeyCode::KeyQ);
-    let war_cry_pressed = keys.just_pressed(KeyCode::KeyE);
-    let storm_dash_pressed = keys.just_pressed(KeyCode::KeyC);
-
-    if war_cry_pressed {
-        if let Some(battle) = campaign.battle.as_mut() {
-            if battle.trigger_war_cry() {
-                campaign.banner_text = campaign
-                    .lang
-                    .t("БОЕВОЙ КЛИЧ! (+25 Мораль, +35 Вын.)", "WAR CRY! (+25 Morale, +35 Stam)")
-                    .to_string();
-                campaign.banner_timer = 1.4;
-            }
-        }
+    let war_cry_ok = keys.just_pressed(KeyCode::KeyE)
+        && campaign
+            .battle
+            .as_mut()
+            .map_or(false, |b| b.trigger_war_cry());
+    if war_cry_ok {
+        campaign.banner_text = campaign
+            .lang
+            .t("БОЕВОЙ КЛИЧ! (+25 Мораль, +35 Вын.)", "WAR CRY! (+25 Morale, +35 Stam)")
+            .to_string();
+        campaign.banner_timer = 1.4;
     }
-    if storm_dash_pressed {
-        if let Some(battle) = campaign.battle.as_mut() {
-            if battle.trigger_storm_dash() {
-                campaign.banner_text = campaign
-                    .lang
-                    .t("РЫВОК КЛИНКА!", "STORM DASH!")
-                    .to_string();
-                campaign.banner_timer = 1.1;
-            }
-        }
+    let storm_dash_ok = keys.just_pressed(KeyCode::KeyC)
+        && campaign
+            .battle
+            .as_mut()
+            .map_or(false, |b| b.trigger_storm_dash());
+    if storm_dash_ok {
+        campaign.banner_text = campaign
+            .lang
+            .t("РЫВОК КЛИНКА!", "STORM DASH!")
+            .to_string();
+        campaign.banner_timer = 1.1;
     }
 
     campaign.accumulator += dt;
