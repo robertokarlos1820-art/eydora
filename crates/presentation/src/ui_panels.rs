@@ -63,6 +63,7 @@ pub enum UiAction {
     // Army Roster (8 types) & Upgrades modal
     RecruitTroop(TroopType),
     UpgradeTroop(TroopType),
+    HireCompanion(usize),
     CloseArmy,
     // Settings & Diagnostics modal
     ToggleVsync,
@@ -1137,6 +1138,57 @@ pub fn spawn_army_modal(
                                 );
                             }
                         });
+                    }
+                });
+            }
+
+            // Tavern Named Companions section
+            root.spawn((
+                Text::new(lang.t(
+                    "ТАВЕРНА — ИМЕННЫЕ СПУТНИКИ (сражаются рядом с вами в 3D-бою):",
+                    "TAVERN — NAMED COMPANIONS (fight beside you in every 3D battle):",
+                )),
+                text_font(13.5),
+                TextColor(Color::srgb(0.45, 0.90, 1.0)),
+            ));
+            let near_any = world.nearby_any_settlement().is_some();
+            for (c_idx, comp) in world.companions.iter().enumerate() {
+                let cname = if lang == Language::Ru { &comp.name_ru } else { &comp.name_en };
+                let crole = if lang == Language::Ru { &comp.role_ru } else { &comp.role_en };
+                root.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.08, 0.08, 0.07, 0.98)),
+                ))
+                .with_children(|row| {
+                    row.spawn((
+                        Text::new(format!("{cname} — {crole}")),
+                        text_font(12.5),
+                        TextColor(if comp.hired {
+                            Color::srgb(0.42, 0.96, 0.56)
+                        } else {
+                            Color::srgb(0.92, 0.90, 0.82)
+                        }),
+                    ));
+                    if comp.hired {
+                        row.spawn((
+                            Text::new(lang.t("В ОТРЯДЕ", "IN PARTY")),
+                            text_font(12.5),
+                            TextColor(Color::srgb(0.42, 0.96, 0.56)),
+                        ));
+                    } else if near_any {
+                        spawn_action_button(
+                            row,
+                            font,
+                            &format!("{} ({}з)", lang.t("Нанять", "Hire"), comp.hire_cost),
+                            Color::srgb(0.24, 0.48, 0.68),
+                            UiAction::HireCompanion(c_idx),
+                        );
                     }
                 });
             }

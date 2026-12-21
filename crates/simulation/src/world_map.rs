@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     character::HeroCharacter,
+    companions::{initial_companions, Companion},
     diplomacy::DiplomacyState,
     quests::{initial_mvp_quests, DynamicQuest, QuestKind},
     shard::{DivineShard, ShardApplication, ShardLocation},
@@ -105,6 +106,21 @@ pub struct EnemyWarband {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiLord {
+    pub id: EntityId,
+    pub name_ru: String,
+    pub name_en: String,
+    pub faction: StateId,
+    pub pos: [f32; 2],
+    pub yaw: f32,
+    pub speed: f32,
+    pub troops: usize,
+    pub target_settlement_idx: usize,
+    pub alive: bool,
+    pub respawn_timer: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayerParty {
     pub pos: [f32; 2],
     pub yaw: f32,
@@ -161,6 +177,7 @@ pub enum WorldEvent {
     FlameShardClaimed,
     EarthShardClaimed,
     SettlementCaptured { settlement_name: String, new_owner: StateId },
+    LordSkirmish { winner_ru: String, loser_ru: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -182,6 +199,10 @@ pub struct WorldMapSim {
     pub quests: Vec<DynamicQuest>,
     #[serde(default)]
     pub diplomacy: DiplomacyState,
+    #[serde(default = "initial_companions")]
+    pub companions: Vec<Companion>,
+    #[serde(default)]
+    pub ai_lords: Vec<AiLord>,
     pub player: PlayerParty,
     pub encounter_cooldown: f32,
     #[serde(skip)]
@@ -409,6 +430,35 @@ impl WorldMapSim {
             world_monster,
             quests: initial_mvp_quests(),
             diplomacy: DiplomacyState::default(),
+            companions: initial_companions(),
+            ai_lords: vec![
+                AiLord {
+                    id: EntityId(7001),
+                    name_ru: "Лорд Кассиан (Солис)".to_string(),
+                    name_en: "Lord Cassian (Solis)".to_string(),
+                    faction: StateId::KingdomOfSolis,
+                    pos: [-14.0, 4.0],
+                    yaw: 1.5,
+                    speed: 2.3,
+                    troops: 15,
+                    target_settlement_idx: 10, // Ashen Keep
+                    alive: true,
+                    respawn_timer: 0.0,
+                },
+                AiLord {
+                    id: EntityId(7002),
+                    name_ru: "Полководец Ворг (Доминион)".to_string(),
+                    name_en: "Warlord Vorg (Dominion)".to_string(),
+                    faction: StateId::IronDominion,
+                    pos: [17.0, 6.0],
+                    yaw: -1.5,
+                    speed: 2.2,
+                    troops: 14,
+                    target_settlement_idx: 9, // Dawn Fort
+                    alive: true,
+                    respawn_timer: 0.0,
+                },
+            ],
             player,
             encounter_cooldown: 0.0,
             pending_encounter: None,
@@ -810,6 +860,22 @@ impl WorldMapSim {
         true
     }
 
+    /// Hire a named Tavern Companion (requires being near any friendly/neutral settlement).
+    pub fn hire_companion(&mut self, idx: usize) -> bool {
+        if self.nearby_any_settlement().is_none() {
+            return false;
+        }
+        let Some(c) = self.companions.get_mut(idx) else {
+            return false;
+        };
+        if c.hired || self.player.gold < c.hire_cost {
+            return false;
+        }
+        self.player.gold -= c.hire_cost;
+        c.hired = true;
+        true
+    }
+
     pub fn pay_tribute(&mut self, state: StateId) -> bool {
         if self.player.gold < 80 {
             return false;
@@ -947,6 +1013,12 @@ impl WorldMapSim {
                         settlement_name: captured_name,
                         new_owner,
                     });
+                }
+            } else if outcome.warband_id.0 >= 7000 {
+                if let Some(lord) = self.ai_lords.iter_mut().find(|l| l.id == outcome.warband_id) {
+                    lord.alive = false;
+                    lord.respawn_timer = 35.0;
+                    self.player.gold += 160;
                 }
             }
         } else if outcome.retreated {
@@ -1156,6 +1228,101 @@ impl WorldMapSim {
                 self.world_monster.yaw = tdx.atan2(tdz);
             }
         }
+
+        // 6. Autonomous AI Lords (march on enemy forts, clash with rival lords, capture fortresses!)
+        let player_faction = self.diplomacy.sworn_faction.unwrap_or(StateId::KingdomOfSolis);
+        for i in 0..self.ai_lords.len() {
+            if !self.ai_lords[i].alive {
+                self.ai_lords[i].respawn_timer -= sim_dt;
+                if self.ai_lords[i].respawn_timer <= 0.0 {
+                    self.ai_lords[i].alive = true;
+                    self.ai_lords[i].troops = 14;
+                    self.ai_lords[i].pos = if self.ai_lords[i].faction == StateId::KingdomOfSolis {
+                        [-18.0, -5.0]
+                    } else {
+                        [22.0, 10.0]
+                    };
+                }
+                continue;
+            }
+
+            // Pick an enemy settlement if current target is already owned by lord's faction
+            let lord_faction = self.ai_lords[i].faction;
+            let cur_target = self.ai_lords[i].target_settlement_idx;
+            if cur_target >= self.settlements.len()
+                || self.settlements[cur_target].owner == lord_faction
+            {
+                if let Some(new_idx) = self
+                    .settlements
+                    .iter()
+                    .position(|s| s.owner != lord_faction)
+                {
+                    self.ai_lords[i].target_settlement_idx = new_idx;
+                }
+            }
+
+            let t_idx = self.ai_lords[i].target_settlement_idx.min(self.settlements.len() - 1);
+            let t_pos = self.settlements[t_idx].pos;
+            let lpos = self.ai_lords[i].pos;
+            let dx = t_pos[0] - lpos[0];
+            let dz = t_pos[1] - lpos[1];
+            let dist = dx.hypot(dz);
+
+            if dist <= 1.8 && self.settlements[t_idx].owner != lord_faction {
+                // Autonomous fortress/settlement capture by AI Lord!
+                self.settlements[t_idx].owner = lord_faction;
+                let sname = self.settlements[t_idx].name.clone();
+                self.ai_lords[i].troops = self.ai_lords[i].troops.saturating_sub(3).max(8);
+                self.events.push(WorldEvent::SettlementCaptured {
+                    settlement_name: sname,
+                    new_owner: lord_faction,
+                });
+            } else if dist > 0.2 {
+                let spd = self.ai_lords[i].speed;
+                self.ai_lords[i].pos[0] += (dx / dist) * spd * sim_dt;
+                self.ai_lords[i].pos[1] += (dz / dist) * spd * sim_dt;
+                self.ai_lords[i].yaw = dx.atan2(dz);
+            }
+
+            // Player engagement with hostile AI Lord
+            if lord_faction != player_faction && !player_in_city && self.encounter_cooldown <= 0.0 {
+                let pd = (self.player.pos[0] - self.ai_lords[i].pos[0])
+                    .hypot(self.player.pos[1] - self.ai_lords[i].pos[1]);
+                if pd <= 2.1 {
+                    let tr = self.ai_lords[i].troops;
+                    self.pending_encounter = Some(PendingEncounter {
+                        warband_id: self.ai_lords[i].id,
+                        enemy_vanguard: (tr / 2).max(4),
+                        enemy_skirmishers: (tr - tr / 2).max(3),
+                        is_colossus: false,
+                        siege_settlement_idx: None,
+                    });
+                    self.events.push(WorldEvent::EncounterStarted {
+                        warband_name: self.ai_lords[i].name_en.clone(),
+                    });
+                    return;
+                }
+            }
+        }
+
+        // Lord-vs-Lord skirmish check
+        if self.ai_lords.len() >= 2 && self.ai_lords[0].alive && self.ai_lords[1].alive {
+            let d = (self.ai_lords[0].pos[0] - self.ai_lords[1].pos[0])
+                .hypot(self.ai_lords[0].pos[1] - self.ai_lords[1].pos[1]);
+            if d <= 2.4 {
+                let (win_i, lose_i) = if self.ai_lords[0].troops >= self.ai_lords[1].troops {
+                    (0, 1)
+                } else {
+                    (1, 0)
+                };
+                self.ai_lords[lose_i].alive = false;
+                self.ai_lords[lose_i].respawn_timer = 28.0;
+                self.ai_lords[win_i].troops = self.ai_lords[win_i].troops.saturating_sub(3).max(8);
+                let winner_ru = self.ai_lords[win_i].name_ru.clone();
+                let loser_ru = self.ai_lords[lose_i].name_ru.clone();
+                self.events.push(WorldEvent::LordSkirmish { winner_ru, loser_ru });
+            }
+        }
     }
 }
 
@@ -1310,5 +1477,20 @@ mod tests {
         assert!(mage.player.character.equipped_shield.is_none());
         assert_eq!(captain.player.gold, 440);
         assert_eq!(captain.diplomacy.dominion_rep, 10);
+    }
+
+    #[test]
+    fn tavern_companion_hiring_and_ai_lords_march() {
+        let mut world = WorldMapSim::new();
+        // Move player to Solhaven to hire Sir Roland
+        world.player.pos = world.settlements[0].pos;
+        world.player.gold = 300;
+        assert!(world.hire_companion(0));
+        assert!(world.companions[0].hired);
+        assert_eq!(world.player.gold, 120);
+
+        let start_pos = world.ai_lords[0].pos;
+        world.step(1.0, 0.0, 0.0);
+        assert_ne!(world.ai_lords[0].pos, start_pos);
     }
 }

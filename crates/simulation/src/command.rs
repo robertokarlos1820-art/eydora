@@ -7,6 +7,7 @@ use eydora_core::EntityId;
 use crate::{
     character::HeroCharacter,
     combat::{ActionKind, Fighter, FighterInput},
+    companions::Companion,
     shard::DivineShard,
     troops::{ArmyRoster, TroopType, ALL_TROOP_TYPES},
 };
@@ -398,6 +399,42 @@ impl CommandBattleSim {
             alive: true,
         });
         sim
+    }
+
+    /// Spawns any hired Tavern Companions as elite allied heroes right beside the player!
+    pub fn spawn_companions(&mut self, companions: &[Companion]) {
+        for (i, c) in companions.iter().filter(|c| c.hired).enumerate() {
+            let st = c.troop_type.stats();
+            let squad_id = st.squad_group.min(2);
+            let role = match squad_id {
+                0 => SquadRole::Vanguard,
+                1 => SquadRole::Skirmisher,
+                _ => SquadRole::Ranged,
+            };
+            let x_off = if i % 2 == 0 { -2.2 } else { 2.2 };
+            self.units.push(SquadUnit {
+                id: EntityId(8000 + c.id as u64),
+                squad_id,
+                slot_index: 90 + i,
+                side: UnitSide::Ally,
+                role,
+                troop_type: c.troop_type,
+                is_colossus_boss: false,
+                pos: [self.hero.pos[0] + x_off, self.hero.pos[1] - 1.2 - i as f32 * 0.8],
+                vel: [0.0, 0.0],
+                yaw: 0.0,
+                hp: c.max_hp,
+                max_hp: c.max_hp,
+                base_damage: st.damage + c.bonus_damage,
+                base_speed: st.speed * 1.1,
+                attack_range: st.attack_range,
+                base_attack_cd: st.attack_cd * 0.88,
+                attack_cooldown: 0.3,
+                attack_anim_timer: 0.0,
+                hit_flash_timer: 0.0,
+                alive: true,
+            });
+        }
     }
 
     pub fn surviving_roster(&self, side: UnitSide) -> ArmyRoster {

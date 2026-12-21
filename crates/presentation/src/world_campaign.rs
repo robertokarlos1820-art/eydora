@@ -178,6 +178,10 @@ struct StormHunterVisual;
 #[derive(Component)]
 struct WorldMonsterVisual;
 #[derive(Component)]
+struct AiLordVisual {
+    index: usize,
+}
+#[derive(Component)]
 struct SolhavenSpireVisual;
 #[derive(Component)]
 struct WorldHudLeft;
@@ -197,6 +201,7 @@ enum MapLabelTarget {
     Sanctum,
     AshenForge,
     Colossus,
+    AiLord(usize),
 }
 #[derive(Component)]
 struct MinimapDot {
@@ -209,6 +214,7 @@ enum MinimapTarget {
     Warband,
     StormHunter,
     Colossus,
+    AiLord(usize),
 }
 #[derive(Component)]
 struct DungeonLegendText;
@@ -374,6 +380,7 @@ pub fn run_prototype_d() {
                 update_world_map_sim,
                 rebuild_modal_ui_if_dirty,
                 sync_world_map_visuals,
+                sync_ai_lords_visuals,
                 update_world_camera,
                 update_world_labels_and_minimap,
                 update_world_hud,
@@ -1321,6 +1328,39 @@ fn spawn_world_map_scene(
         Color::srgb(0.42, 1.0, 0.54),
         MapLabelTarget::Colossus,
     );
+    // Autonomous AI Lords 3D pawns + floating labels!
+    for (idx, lord) in campaign.world.ai_lords.iter().enumerate() {
+        let is_solis = lord.faction == StateId::KingdomOfSolis;
+        let mesh = if is_solis {
+            assets.player_party_mesh.clone()
+        } else {
+            assets.warband_mesh.clone()
+        };
+        commands.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(assets.normal_mat.clone()),
+            Transform::from_xyz(lord.pos[0], 0.0, lord.pos[1]).with_scale(Vec3::splat(1.15)),
+            Visibility::Inherited,
+            AiLordVisual { index: idx },
+            WorldSceneEntity,
+        ));
+        let lbl = if campaign.lang == Language::Ru {
+            &lord.name_ru
+        } else {
+            &lord.name_en
+        };
+        spawn_floating_label(
+            &mut commands,
+            font,
+            lbl,
+            if is_solis {
+                Color::srgb(0.48, 0.84, 1.0)
+            } else {
+                Color::srgb(1.0, 0.44, 0.36)
+            },
+            MapLabelTarget::AiLord(idx),
+        );
+    }
 
     // Live Tactical Minimap (bottom-right)
     commands
@@ -1384,6 +1424,8 @@ fn spawn_world_map_scene(
                 (MinimapTarget::Warband, Color::srgb(1.0, 0.20, 0.20), 6.0),
                 (MinimapTarget::StormHunter, Color::srgb(0.82, 0.30, 1.0), 6.0),
                 (MinimapTarget::Colossus, Color::srgb(0.30, 1.0, 0.48), 8.0),
+                (MinimapTarget::AiLord(0), Color::srgb(0.34, 0.78, 1.0), 6.0),
+                (MinimapTarget::AiLord(1), Color::srgb(1.0, 0.36, 0.18), 6.0),
                 (MinimapTarget::Player, Color::srgb(1.0, 0.90, 0.24), 7.0),
             ] {
                 mm.spawn((
@@ -1619,8 +1661,25 @@ fn handle_modal_buttons(
                 }
             }
             UiAction::CloseArmy => {
+                sfx.play(&mut commands, &sfx.ui_click, 0.45);
                 campaign.show_army_panel = false;
                 campaign.modal_dirty = true;
+            }
+            UiAction::HireCompanion(idx) => {
+                if campaign.world.hire_companion(idx) {
+                    sfx.play(&mut commands, &sfx.victory_fanfare, 0.62);
+                    let cname = if lang == Language::Ru {
+                        campaign.world.companions[idx].name_ru.clone()
+                    } else {
+                        campaign.world.companions[idx].name_en.clone()
+                    };
+                    campaign.banner_text = format!(
+                        "{}: {cname}!",
+                        lang.t("Спутник присоединился к отряду", "Companion joined your party")
+                    );
+                    campaign.banner_timer = 2.4;
+                    campaign.modal_dirty = true;
+                }
             }
             UiAction::ToggleVsync => {
                 campaign.vsync_enabled = !campaign.vsync_enabled;
@@ -1824,6 +1883,7 @@ fn update_world_map_sim(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mut clear_color: ResMut<ClearColor>,
+    mut fog_q: Query<&mut DistanceFog, With<Camera3d>>,
     mut campaign: ResMut<CampaignState>,
     mut next_state: ResMut<NextState<CampaignScreen>>,
 ) {
@@ -1832,12 +1892,28 @@ fn update_world_map_sim(
         campaign.banner_timer = (campaign.banner_timer - dt).max(0.0);
     }
 
-    // Dynamic world sky color reflecting Divine Shard world-state mutation!
-    clear_color.0 = match campaign.world.shard.climate_state() {
-        WorldClimateState::Calm => Color::srgb(0.44, 0.56, 0.68),
-        WorldClimateState::StormAwakened => Color::srgb(0.18, 0.20, 0.34),
-        WorldClimateState::SolisStormBlessed => Color::srgb(0.28, 0.56, 0.76),
+    // Smooth Day / Night & Weather Sky + Horizon Fog Cycle (Dawn -> Day -> Sunset -> Twilight!)
+    let hr = campaign.world.hour;
+    let day_sky = if (5.0..8.0).contains(&hr) {
+        let t = (hr - 5.0) / 3.0;
+        Color::srgb(0.22 + 0.58 * t, 0.26 + 0.42 * t, 0.38 + 0.34 * t)
+    } else if (8.0..17.0).contains(&hr) {
+        Color::srgb(0.60, 0.70, 0.78)
+    } else if (17.0..20.5).contains(&hr) {
+        let t = (hr - 17.0) / 3.5;
+        Color::srgb(0.76 - 0.56 * t, 0.50 - 0.32 * t, 0.42 - 0.14 * t)
+    } else {
+        Color::srgb(0.15, 0.19, 0.30)
     };
+    let final_sky = match campaign.world.shard.climate_state() {
+        WorldClimateState::Calm => day_sky,
+        WorldClimateState::StormAwakened => Color::srgb(0.16, 0.19, 0.32),
+        WorldClimateState::SolisStormBlessed => day_sky,
+    };
+    clear_color.0 = final_sky;
+    for mut fog in &mut fog_q {
+        fog.color = final_sky;
+    }
 
     // Toggle language RU <-> EN at any time with [L]
     if keys.just_pressed(KeyCode::KeyL) {
@@ -2141,6 +2217,22 @@ fn update_world_map_sim(
                 campaign.banner_text = format!("LEVEL UP! Lv.{new_level} (+1 Skill Point — [7/8/9])");
                 campaign.banner_timer = 3.0;
             }
+            WorldEvent::LordSkirmish { winner_ru, loser_ru } => {
+                campaign.banner_text = format!("ХРОНИКА: {winner_ru} разбил в бою {loser_ru}!");
+                campaign.banner_timer = 3.2;
+            }
+            WorldEvent::SettlementCaptured { settlement_name, new_owner } => {
+                let fac = if new_owner == StateId::KingdomOfSolis {
+                    lang.t("Королевство Солис", "Kingdom of Solis")
+                } else {
+                    lang.t("Железный Доминион", "Iron Dominion")
+                };
+                campaign.banner_text = format!(
+                    "{}: {settlement_name} -> {fac}!",
+                    lang.t("КРЕПОСТЬ ЗАХВАЧЕНА", "SETTLEMENT CAPTURED")
+                );
+                campaign.banner_timer = 3.5;
+            }
             _ => {}
         }
     }
@@ -2150,13 +2242,15 @@ fn update_world_map_sim(
         let ally_roster = campaign.world.player.roster.clone();
         let shard_copy = campaign.world.shard.clone();
         let char_copy = campaign.world.player.character.clone();
+        let companions_copy = campaign.world.companions.clone();
         campaign.active_encounter = Some(enc);
-        let sim = if enc.is_colossus {
+        let mut sim = if enc.is_colossus {
             CommandBattleSim::new_colossus_battle(hero_hp, &ally_roster)
         } else {
             let enemy_roster = ArmyRoster::enemy_warband(enc.enemy_vanguard, enc.enemy_skirmishers);
             CommandBattleSim::new_from_rosters(hero_hp, &ally_roster, &enemy_roster)
         };
+        sim.spawn_companions(&companions_copy);
         campaign.battle = Some(sim.with_character(&char_copy).with_shard(&shard_copy));
         campaign.accumulator = 0.0;
         campaign.battle_selection = SquadSelection::All;
@@ -2279,6 +2373,23 @@ fn sync_world_map_visuals(
     }
 }
 
+fn sync_ai_lords_visuals(
+    campaign: Res<CampaignState>,
+    mut lord_q: Query<(&AiLordVisual, &mut Transform, &mut Visibility)>,
+) {
+    for (lv, mut tf, mut vis) in &mut lord_q {
+        if let Some(lord) = campaign.world.ai_lords.get(lv.index) {
+            if lord.alive {
+                tf.translation = Vec3::new(lord.pos[0], 0.0, lord.pos[1]);
+                tf.rotation = Quat::from_rotation_y(lord.yaw);
+                *vis = Visibility::Inherited;
+            } else {
+                *vis = Visibility::Hidden;
+            }
+        }
+    }
+}
+
 fn update_world_camera(
     time: Res<Time>,
     campaign: Res<CampaignState>,
@@ -2370,6 +2481,17 @@ fn update_world_labels_and_minimap(
                     }
                     Vec3::new(w.world_monster.pos[0], 4.6, w.world_monster.pos[1])
                 }
+                MapLabelTarget::AiLord(idx) => {
+                    let Some(lord) = w.ai_lords.get(idx) else {
+                        *vis = Visibility::Hidden;
+                        continue;
+                    };
+                    if !lord.alive {
+                        *vis = Visibility::Hidden;
+                        continue;
+                    }
+                    Vec3::new(lord.pos[0], 3.4, lord.pos[1])
+                }
             };
             if let Ok(screen_pos) = camera.world_to_viewport(cam_tf, world_pos) {
                 node.left = Val::Px(screen_pos.x - 42.0);
@@ -2388,6 +2510,10 @@ fn update_world_labels_and_minimap(
             MinimapTarget::Warband => (w.warband.pos, w.warband.alive),
             MinimapTarget::StormHunter => (w.storm_hunter.pos, w.storm_hunter.alive),
             MinimapTarget::Colossus => (w.world_monster.pos, w.world_monster.alive),
+            MinimapTarget::AiLord(idx) => w
+                .ai_lords
+                .get(idx)
+                .map_or(([0.0, 0.0], false), |l| (l.pos, l.alive)),
         };
         if visible {
             let (mx, my) = world_to_minimap(pos);
