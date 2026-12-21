@@ -2556,7 +2556,7 @@ fn step_dungeon_sim(
             hero_yaw = d.hero.yaw;
         }
 
-        let storm_forged = campaign.world.shard.application == Some(ShardApplication::ForgeWeapon);
+        let storm_forged = campaign.world.shard.location == ShardLocation::ForgedIntoWeapon;
         if did_attack_click {
             spawn_slash_vfx(
                 &mut commands,
@@ -3392,7 +3392,7 @@ fn step_tactical_battle_sim(
             hero_yaw = battle.hero.yaw;
         }
 
-        let storm_forged = campaign.world.shard.application == Some(ShardApplication::ForgeWeapon);
+        let storm_forged = campaign.world.shard.location == ShardLocation::ForgedIntoWeapon;
         if did_attack_click {
             spawn_slash_vfx(
                 &mut commands,
@@ -4062,7 +4062,7 @@ fn update_dungeon_hp_bars(
             *vis = Visibility::Hidden;
             continue;
         }
-        let is_boss = e.id == d.boss_id;
+        let is_boss = d.enemies.first().map_or(false, |b| b.id == e.id);
         let ratio = (e.hp / e.max_hp).clamp(0.0, 1.0);
         let y_offset = if is_boss { 3.1 } else { 2.3 };
         let world_pos = Vec3::new(e.pos[0], y_offset, e.pos[1]);
